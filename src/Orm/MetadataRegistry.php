@@ -1,0 +1,374 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Hbatis\Orm;
+
+use Hbatis\Orm\Attribute\Column;
+use Hbatis\Orm\Attribute\CreatedAt;
+use Hbatis\Orm\Attribute\DiscriminatorColumn;
+use Hbatis\Orm\Attribute\DiscriminatorValue;
+use Hbatis\Orm\Attribute\Entity;
+use Hbatis\Orm\Attribute\Id;
+use Hbatis\Orm\Attribute\Inheritance;
+use Hbatis\Orm\Attribute\ManyToMany;
+use Hbatis\Orm\Attribute\ManyToOne;
+use Hbatis\Orm\Attribute\OneToMany;
+use Hbatis\Orm\Attribute\SoftDelete;
+use Hbatis\Orm\Attribute\Table;
+use Hbatis\Orm\Attribute\TenantId;
+use Hbatis\Orm\Attribute\UpdatedAt;
+use Hbatis\Orm\Attribute\Version;
+use Hbatis\Orm\Exception\HbatisException;
+use Hbatis\Types\BooleanType;
+use Hbatis\Types\DateTimeType;
+use Hbatis\Types\FloatType;
+use Hbatis\Types\IntegerType;
+use Hbatis\Types\JsonType;
+use Hbatis\Types\StringType;
+use Hbatis\Types\Type;
+
+/**
+ * 实体元数据注册表：解析属性并缓存。
+ *
+ * <p>对应 PyBatis 的 {@code declarative_base()} + registry。</p>
+ */
+class MetadataRegistry
+{
+    /** @var array<class-string, EntityMetadata> */
+    private array $entities = [];
+
+    /** 注册（或返回已解析的）实体元数据。 */
+    public function register(string $entityClass): EntityMetadata
+    {
+        if (isset($this->entities[$entityClass])) {
+            return $this->entities[$entityClass];
+        }
+        if (!class_exists($entityClass)) {
+            throw HbatisException::mappingError('实体类不存在：' . $entityClass);
+        }
+        $reflection = new \ReflectionClass($entityClass);
+        if ($reflection->getAttributes(Entity::class) === []) {
+            throw HbatisException::mappingError('类 ' . $entityClass . ' 缺少 #[Entity] 标注');
+        }
+        $tableAttribute = $reflection->getAttributes(Table::class)[0] ?? null;
+        $tableName = $tableAttribute !== null
+            ? $tableAttribute->newInstance()->name
+            : $this->snake_case($reflection->getShortName());
+
+        // ---- 继承解析：找到最顶层的实体祖先 ----
+        $rootClass = null;
+        $cursor = $reflection;
+        while (($parent = $cursor->getParentClass()) !== false) {
+            if ($parent->getAttributes(Entity::class) !== []) {
+                $rootClass = $parent->getName();
+            }
+            $cursor = $parent;
+        }
+        $isInheritedEntity = $rootClass !== null;
+        $rootReflection = $isInheritedEntity ? new \ReflectionClass($rootClass) : $reflection;
+
+        $sourceAttribute = $rootReflection->getAttributes(Inheritance::class)[0]
+            ?? $reflection->getAttributes(Inheritance::class)[0]
+            ?? null;
+        $inheritanceStrategy = $sourceAttribute !== null
+            ? strtoupper($sourceAttribute->newInstance()->strategy)
+            : null;
+        if ($inheritanceStrategy !== null
+            && !in_array($inheritanceStrategy, ['JOINED', 'SINGLE_TABLE'], true)) {
+            throw HbatisException::mappingError('不支持的继承策略：' . $inheritanceStrategy);
+        }
+
+        $rootTableName = $isInheritedEntity
+            ? (($rootTableAttr = $rootReflection->getAttributes(Table::class)[0] ?? null) !== null
+                ? $rootTableAttr->newInstance()->name
+                : $this->snake_case($rootReflection->getShortName()))
+            : $tableName;
+
+        if ($inheritanceStrategy === 'SINGLE_TABLE' && $isInheritedEntity) {
+            $tableName = $rootTableName; // 子类共用根表
+        }
+
+        $discriminatorColumn = null;
+        $discColAttribute = $rootReflection->getAttributes(DiscriminatorColumn::class)[0] ?? null;
+        if ($discColAttribute !== null) {
+            $disc = $discColAttribute->newInstance();
+            $discriminatorColumn = new ColumnMetadata(
+                '__discriminator',
+                $disc->name,
+                new StringType($disc->length),
+                false, false, false, false, null, null
+            );
+        }
+
+        $discriminatorValue = null;
+        if ($inheritanceStrategy !== null) {
+            $discValAttribute = $reflection->getAttributes(DiscriminatorValue::class)[0] ?? null;
+            $discriminatorValue = $discValAttribute !== null
+                ? $discValAttribute->newInstance()->value
+                : ($isInheritedEntity ? $reflection->getShortName() : null);
+        }
+
+        $propertyTables = [];
+
+        $columns = [];
+        $relationships = [];
+        $primaryKeys = [];
+        $versionColumn = null;
+        $versionInitial = 1;
+        $softDeleteColumn = null;
+        $softDeleteValue = null;
+        $activeValue = null;
+        $createdAtColumn = null;
+        $updatedAtColumn = null;
+        $tenantColumn = null;
+
+        foreach ($reflection->getProperties() as $property) {
+            $name = $property->getName();
+            if ($property->isStatic()) {
+                continue;
+            }
+            $columnAttribute = $property->getAttributes(Column::class)[0] ?? null;
+            $idAttribute = $property->getAttributes(Id::class)[0] ?? null;
+            $manyToOne = $property->getAttributes(ManyToOne::class)[0] ?? null;
+            $oneToMany = $property->getAttributes(OneToMany::class)[0] ?? null;
+            $manyToMany = $property->getAttributes(ManyToMany::class)[0] ?? null;
+            $versionAttribute = $property->getAttributes(Version::class)[0] ?? null;
+            $softDeleteAttribute = $property->getAttributes(SoftDelete::class)[0] ?? null;
+            $createdAtAttribute = $property->getAttributes(CreatedAt::class)[0] ?? null;
+            $updatedAtAttribute = $property->getAttributes(UpdatedAt::class)[0] ?? null;
+            $tenantAttribute = $property->getAttributes(TenantId::class)[0] ?? null;
+
+            if ($manyToOne !== null) {
+                $instance = $manyToOne->newInstance();
+                $relationships[$name] = new RelationshipMetadata(
+                    $name,
+                    RelationshipMetadata::MANY_TO_ONE,
+                    $instance->target,
+                    $instance->foreignKey,
+                    null,
+                    $instance->backPopulates,
+                    $instance->cascade,
+                    $instance->cascadeDelete,
+                );
+                continue;
+            }
+            if ($oneToMany !== null) {
+                $instance = $oneToMany->newInstance();
+                $relationships[$name] = new RelationshipMetadata(
+                    $name,
+                    RelationshipMetadata::ONE_TO_MANY,
+                    $instance->target,
+                    null,
+                    $instance->mappedBy,
+                    null,
+                    $instance->cascade,
+                    $instance->cascadeDelete,
+                    null,
+                    null,
+                    null,
+                    $instance->orderBy,
+                );
+                continue;
+            }
+            if ($manyToMany !== null) {
+                $instance = $manyToMany->newInstance();
+                $relationships[$name] = new RelationshipMetadata(
+                    $name,
+                    RelationshipMetadata::MANY_TO_MANY,
+                    $instance->target,
+                    null,
+                    null,
+                    null,
+                    $instance->cascade,
+                    false,
+                    $instance->joinTable,
+                    $instance->joinColumns,
+                    $instance->inverseJoinColumns,
+                    null,
+                );
+                continue;
+            }
+            if ($columnAttribute === null && $idAttribute === null
+                && $versionAttribute === null && $softDeleteAttribute === null
+                && $createdAtAttribute === null && $updatedAtAttribute === null
+                && $tenantAttribute === null
+            ) {
+                continue;
+            }
+
+            $instance = $columnAttribute !== null ? $columnAttribute->newInstance() : new Column();
+            $isPrimaryKey = $idAttribute !== null || $instance->autoincrement;
+            $columnName = $instance->name ?? $this->snake_case($name);
+            $isAudit = $createdAtAttribute !== null || $updatedAtAttribute !== null;
+            $type = $this->resolve_type($instance, $property, $isAudit, $versionAttribute !== null);
+            $columns[$name] = new ColumnMetadata(
+                $name,
+                $columnName,
+                $type,
+                $instance->nullable,
+                $isPrimaryKey,
+                $instance->autoincrement,
+                $instance->unique,
+                $instance->default,
+                $instance->foreignKey,
+            );
+            if ($inheritanceStrategy === 'JOINED') {
+                $declaringClass = (new \ReflectionProperty($entityClass, $name))
+                    ->getDeclaringClass()->getName();
+                $propertyTables[$name] = $declaringClass === $entityClass
+                    ? $tableName
+                    : $rootTableName;
+            } elseif ($inheritanceStrategy === 'SINGLE_TABLE') {
+                $propertyTables[$name] = $rootTableName;
+            }
+            if ($isPrimaryKey) {
+                $primaryKeys[] = $name;
+            }
+            if ($versionAttribute !== null) {
+                $versionColumn = $columns[$name];
+                $versionInitial = $versionAttribute->newInstance()->initial;
+            }
+            if ($softDeleteAttribute !== null) {
+                $softDeleteColumn = $columns[$name];
+                $softDeleteValue = $softDeleteAttribute->newInstance()->deletedValue;
+                $activeValue = $softDeleteAttribute->newInstance()->activeValue;
+            }
+            if ($createdAtAttribute !== null) {
+                $createdAtColumn = $columns[$name];
+            }
+            if ($updatedAtAttribute !== null) {
+                $updatedAtColumn = $columns[$name];
+            }
+            if ($tenantAttribute !== null) {
+                $tenantColumn = $columns[$name];
+            }
+        }
+
+        if ($primaryKeys === []) {
+            throw HbatisException::mappingError('实体 ' . $entityClass . ' 没有主键（缺少 #[Id]）');
+        }
+
+        $metadata = new EntityMetadata(
+            $entityClass,
+            $tableName,
+            $columns,
+            $relationships,
+            $primaryKeys,
+            $versionColumn,
+            $versionInitial,
+            $softDeleteColumn,
+            $softDeleteValue,
+            $activeValue,
+            $createdAtColumn,
+            $updatedAtColumn,
+            $tenantColumn,
+            $inheritanceStrategy,
+            $discriminatorColumn,
+            $discriminatorValue,
+            $rootClass,
+            $rootTableName,
+            $propertyTables,
+        );
+        $this->entities[$entityClass] = $metadata;
+        return $metadata;
+    }
+
+    /** 取实体元数据（未注册则先注册）。 */
+    public function metadata_for(string $entityClass): EntityMetadata
+    {
+        return $this->register($entityClass);
+    }
+
+    /** @return EntityMetadata[] */
+    /**
+     * 按鉴别器值查找继承子类。
+     *
+     * @return class-string|null
+     */
+    public function discriminator_class(string $rootClass, string $value): ?string
+    {
+        foreach ($this->entities() as $entity) {
+            if ($entity->rootEntityClass === $rootClass
+                && $entity->discriminatorValue === $value) {
+                return $entity->entityClass;
+            }
+        }
+        return null;
+    }
+
+    public function entities(): array
+    {
+        return array_values($this->entities);
+    }
+
+    /**
+     * 扫描已声明的实体类并注册（对应 PyBatis 的 declarative_base 自动收集）。
+     *
+     * @return EntityMetadata[]
+     */
+    public function discover(): array
+    {
+        foreach (get_declared_classes() as $class) {
+            if ($class === Model::class || !is_subclass_of($class, Model::class)) {
+                continue;
+            }
+            $reflection = new \ReflectionClass($class);
+            if ($reflection->isAbstract() || $reflection->getAttributes(Entity::class) === []) {
+                continue;
+            }
+            $this->register($class);
+        }
+        return $this->entities();
+    }
+
+    /** 推断列类型。 */
+    private function resolve_type(
+        Column $attribute,
+        \ReflectionProperty $property,
+        bool $isAudit = false,
+        bool $isVersion = false,
+    ): Type {
+        if ($attribute->type !== null) {
+            $typeClass = $attribute->type;
+            if (!is_subclass_of($typeClass, Type::class)) {
+                throw HbatisException::mappingError('类型必须实现 Hbatis\Types\Type：' . $typeClass);
+            }
+            /** @var Type $type */
+            $type = new $typeClass();
+            if ($type instanceof StringType && $attribute->length !== null) {
+                return new StringType($attribute->length);
+            }
+            return $type;
+        }
+        if ($isVersion) {
+            // 版本号必须是整数
+            return new IntegerType();
+        }
+        if ($isAudit) {
+            // 审计列固定为 DATETIME
+            return new DateTimeType();
+        }
+        $phpType = $property->getType();
+        if ($phpType instanceof \ReflectionNamedType) {
+            return match ($phpType->getName()) {
+                'int' => new IntegerType(),
+                'float' => new FloatType(),
+                'bool' => new BooleanType(),
+                'array' => new JsonType(),
+                'string' => new StringType($attribute->length ?? 255),
+                default => $phpType->getName() === \DateTimeInterface::class
+                    ? new DateTimeType()
+                    : new StringType($attribute->length ?? 255),
+            };
+        }
+        return new StringType($attribute->length ?? 255);
+    }
+
+    /** 驼峰转下划线。 */
+    public function snake_case(string $name): string
+    {
+        $converted = preg_replace('/(?<!^)[A-Z]/', '_$0', $name) ?? $name;
+        return strtolower($converted);
+    }
+}

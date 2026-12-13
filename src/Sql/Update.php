@@ -1,0 +1,100 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Hbatis\Sql;
+
+use Hbatis\Schema\Table;
+
+/** UPDATE 语句。 */
+class Update implements SqlElement
+{
+    /** @var array<string, SqlElement> SET 子句 */
+    public array $sets = [];
+
+    public ?ClauseList $where = null;
+
+    /** @var SqlElement[] */
+    public array $returning = [];
+
+    public function __construct(public readonly Table $table)
+    {
+    }
+
+    /** 设置列值。 */
+    public function values(array $values): self
+    {
+        foreach ($values as $column => $value) {
+            $this->sets[$column] = $value instanceof SqlElement ? $value : BindParameter::of($value);
+        }
+        return $this;
+    }
+
+    /** 设置单列值。 */
+    public function set(string $column, mixed $value): self
+    {
+        $this->sets[$column] = $value instanceof SqlElement ? $value : BindParameter::of($value);
+        return $this;
+    }
+
+    /**
+     * CASE WHEN 批量更新（一条 SQL 更新多行）。
+     *
+     * <pre>{@code
+     * $update->set_case('status', [
+     *     [$table->c->age->gt(60), 'retired'],
+     *     [$table->c->age->gt(18), 'adult'],
+     * ], 'minor');
+     * }</pre>
+     *
+     * @param array $cases [条件, 值] 列表，或 ['when' => 条件, 'then' => 值] 列表
+     * @param mixed $default 命中不到任何条件时的值（null 表示不写 ELSE）
+     */
+    public function set_case(string $column, array $cases, mixed $default = null): self
+    {
+        $case = CaseExpression::of();
+        foreach ($cases as $item) {
+            if (!is_array($item)) {
+                throw new \Hbatis\Orm\Exception\HbatisException('CASE WHEN 的每一项必须是 [条件, 值] 数组');
+            }
+            if (array_key_exists('when', $item)) {
+                $condition = $item['when'];
+                $value = $item['then'] ?? null;
+            } else {
+                $condition = $item[0] ?? null;
+                $value = $item[1] ?? null;
+            }
+            if (!$condition instanceof SqlElement) {
+                throw new \Hbatis\Orm\Exception\HbatisException('CASE WHEN 的条件必须是 SQL 表达式');
+            }
+            $case = $case->when(
+                $condition,
+                $value instanceof SqlElement ? $value : BindParameter::of($value)
+            );
+        }
+        if ($default !== null) {
+            $case = $case->otherwise(
+                $default instanceof SqlElement ? $default : BindParameter::of($default)
+            );
+        }
+        $this->sets[$column] = $case;
+        return $this;
+    }
+
+    /** WHERE 条件（多次调用按 AND 追加）。 */
+    public function where(SqlElement ...$conditions): self
+    {
+        foreach ($conditions as $condition) {
+            $this->where = $this->where === null ? ClauseList::of($condition) : $this->where->and($condition);
+        }
+        return $this;
+    }
+
+    public function returning(SqlElement ...$expressions): self
+    {
+        foreach ($expressions as $expression) {
+            $this->returning[] = $expression;
+        }
+        return $this;
+    }
+}

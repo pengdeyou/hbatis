@@ -1,0 +1,154 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Hbatis;
+
+use Hbatis\Orm\Exception\HbatisException;
+use Hbatis\Sql\BindParameter;
+use Hbatis\Sql\CompiledStatement;
+use Hbatis\Sql\SqlElement;
+
+/**
+ * 数据库连接。
+ *
+ * <p>对应 PyBatis 的 {@code Connection}：{@code execute()} / {@code begin()} /
+ * {@code commit()} / {@code rollback()}。</p>
+ */
+class Connection
+{
+    private bool $inTransaction = false;
+
+    public function __construct(
+        private Engine $engine,
+        private \PDO $pdo,
+    ) {
+    }
+
+    /** 底层 PDO。 */
+    public function pdo(): \PDO
+    {
+        return $this->pdo;
+    }
+
+    /**
+     * 执行语句。
+     *
+     * @param SqlElement $statement 语句
+     */
+    public function execute(SqlElement $statement): Result
+    {
+        $compiled = $this->engine->getCompiler()->compile($statement);
+        return $this->execute_compiled($compiled);
+    }
+
+    /** 执行已编译的语句。 */
+    public function execute_compiled(CompiledStatement $compiled): Result
+    {
+        if ($this->engine->isEcho()) {
+            echo $compiled->sql . ' -- params: ' . json_encode(
+                array_map(static fn (BindParameter $p) => $p->value, $compiled->params),
+                JSON_UNESCAPED_UNICODE
+            ) . PHP_EOL;
+        }
+        try {
+            $statement = $this->pdo->prepare($compiled->sql);
+            $this->bind_all($statement, $compiled->params);
+            $statement->execute();
+            if ($statement->columnCount() > 0) {
+                $rows = $statement->fetchAll(\PDO::FETCH_ASSOC);
+                $names = array_keys($rows[0] ?? []);
+                if ($names === []) {
+                    $meta = $statement->getColumnMeta(0);
+                    $names = $meta === false ? [] : [$meta['name'] ?? ''];
+                }
+                return new Result($names, $rows, count($rows), $this->last_insert_id());
+            }
+            return new Result([], [], $statement->rowCount(), $this->last_insert_id());
+        } catch (\PDOException $e) {
+            throw HbatisException::databaseError('执行 SQL 失败：' . $compiled->sql, $e);
+        }
+    }
+
+    /** 绑定参数（按类型绑定）。 */
+    private function bind_all(\PDOStatement $statement, array $params): void
+    {
+        foreach ($params as $index => $param) {
+            $position = $index + 1;
+            if ($param->type !== null) {
+                $param->type->bindValue($statement, $position, $param->value);
+                continue;
+            }
+            $value = $param->value;
+            if ($value === null) {
+                $statement->bindValue($position, null, \PDO::PARAM_NULL);
+            } elseif (is_bool($value)) {
+                $statement->bindValue($position, $value, \PDO::PARAM_BOOL);
+            } elseif (is_int($value)) {
+                $statement->bindValue($position, $value, \PDO::PARAM_INT);
+            } elseif (is_float($value)) {
+                $statement->bindValue($position, $value);
+            } elseif (is_array($value)) {
+                $statement->bindValue($position, json_encode($value, JSON_UNESCAPED_UNICODE));
+            } elseif ($value instanceof \DateTimeInterface) {
+                $statement->bindValue($position, $value->format('Y-m-d H:i:s'));
+            } elseif ($value instanceof \BackedEnum) {
+                $statement->bindValue($position, $value->value);
+            } elseif ($value instanceof \Stringable) {
+                $statement->bindValue($position, (string) $value);
+            } else {
+                $statement->bindValue($position, $value);
+            }
+        }
+    }
+
+    /** 开启事务。 */
+    public function begin(): void
+    {
+        if ($this->inTransaction) {
+            return;
+        }
+        $this->pdo->beginTransaction();
+        $this->inTransaction = true;
+    }
+
+    public function commit(): void
+    {
+        if ($this->inTransaction && $this->pdo->inTransaction()) {
+            $this->pdo->commit();
+        }
+        $this->inTransaction = false;
+    }
+
+    public function rollback(): void
+    {
+        if ($this->inTransaction && $this->pdo->inTransaction()) {
+            $this->pdo->rollBack();
+        }
+        $this->inTransaction = false;
+    }
+
+    public function inTransaction(): bool
+    {
+        return $this->inTransaction;
+    }
+
+    /** 自增主键（部分驱动在会话内没有序列时会抛错，兜底返回 null）。 */
+    public function last_insert_id(): mixed
+    {
+        try {
+            return $this->pdo->lastInsertId();
+        } catch (\PDOException) {
+            return null;
+        }
+    }
+
+    /** 释放连接（归还连接池）。 */
+    public function close(): void
+    {
+        if ($this->inTransaction && $this->pdo->inTransaction()) {
+            $this->pdo->rollBack();
+        }
+        $this->inTransaction = false;
+    }
+}

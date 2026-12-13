@@ -1,0 +1,18 @@
+# 依赖与缓存
+/vendor/
+/.phpunit.cache/
+.phpunit.result.cache
+
+# 系统文件
+.DS_Store
+Thumbs.db
+*.swp
+*.bak
+
+# 本地环境覆盖
+.env
+.env.local
+
+# IDE
+/.idea/
+/.vscode/

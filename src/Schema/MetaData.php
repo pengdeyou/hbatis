@@ -1,0 +1,163 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Hbatis\Schema;
+
+use Hbatis\Engine;
+use Hbatis\Orm\Exception\HbatisException;
+
+/**
+ * 表与列的集合：建表、删表、反射。
+ *
+ * <p>对应 PyBatis 的 {@code MetaData}。</p>
+ */
+class MetaData
+{
+    /** @var array<string, Table> */
+    private array $tables = [];
+
+    /** 追加表。 */
+    public function add_table(Table $table): self
+    {
+        $this->tables[$table->name] = $table;
+        return $this;
+    }
+
+    /** @return Table[] */
+    public function tables(): array
+    {
+        return array_values($this->tables);
+    }
+
+    public function find(string $name): ?Table
+    {
+        return $this->tables[$name] ?? null;
+    }
+
+    /**
+     * 按外键拓扑排序（父表在前）。
+     *
+     * @return Table[]
+     */
+    public function sorted_tables(): array
+    {
+        $sorted = [];
+        $visiting = [];
+        $visited = [];
+
+        $visit = function (Table $table) use (&$visit, &$sorted, &$visiting, &$visited): void {
+            if (isset($visited[$table->name])) {
+                return;
+            }
+            if (isset($visiting[$table->name])) {
+                throw new HbatisException('外键存在循环引用：' . $table->name);
+            }
+            $visiting[$table->name] = true;
+            foreach ($table->getForeignKeys() as $foreignKey) {
+                $parent = $this->tables[$foreignKey->targetTable] ?? null;
+                if ($parent !== null && $parent !== $table) {
+                    $visit($parent);
+                }
+            }
+            unset($visiting[$table->name]);
+            $visited[$table->name] = true;
+            $sorted[] = $table;
+        };
+
+        foreach ($this->tables as $table) {
+            $visit($table);
+        }
+        return $sorted;
+    }
+
+    /** 建全部表。 */
+    public function create_all(Engine $engine): void
+    {
+        $builder = new DdlBuilder($engine->getDialect());
+        foreach ($this->sorted_tables() as $table) {
+            $engine->execute(new \Hbatis\Sql\Literal($builder->create_table($table)));
+            foreach ($table->getIndexes() as $index) {
+                $engine->execute(new \Hbatis\Sql\Literal($builder->create_index($table, $index)));
+            }
+        }
+    }
+
+    /** 删全部表（外键反序）。 */
+    public function drop_all(Engine $engine): void
+    {
+        $builder = new DdlBuilder($engine->getDialect());
+        foreach (array_reverse($this->sorted_tables()) as $table) {
+            $engine->execute(new \Hbatis\Sql\Literal($builder->drop_table($table)));
+        }
+    }
+
+    /** 从数据库反射表结构。 */
+    public function reflect(Engine $engine, string $tableName): Table
+    {
+        $connection = $engine->connect();
+        try {
+            $pdo = $connection->pdo();
+            $columns = $engine->getDialect()->getName() === 'sqlite'
+                ? $this->reflect_sqlite($pdo, $tableName)
+                : $this->reflect_standard($pdo, $tableName);
+            if ($columns === []) {
+                throw HbatisException::noSuchTable($tableName);
+            }
+            return new Table($tableName, $this, ...$columns);
+        } catch (\PDOException $e) {
+            throw HbatisException::databaseError('反射表结构失败：' . $tableName, $e);
+        } finally {
+            $connection->close();
+        }
+    }
+
+    /** 反射（SQLite：PRAGMA table_info）。 */
+    private function reflect_sqlite(\PDO $pdo, string $tableName): array
+    {
+        $statement = $pdo->prepare('PRAGMA table_info(' . $tableName . ')');
+        $statement->execute();
+        $columns = [];
+        foreach ($statement->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $columns[] = Column::make(
+                (string) $row['name'],
+                $this->resolve_type((string) ($row['type'] ?? 'VARCHAR')),
+                ['nullable' => ((int) ($row['notnull'] ?? 0)) === 0]
+            );
+        }
+        return $columns;
+    }
+
+    /** 反射（标准库：information_schema）。 */
+    private function reflect_standard(\PDO $pdo, string $tableName): array
+    {
+        $sql = 'SELECT column_name, data_type, is_nullable FROM information_schema.columns '
+            . 'WHERE table_name = ? ORDER BY ordinal_position';
+        $statement = $pdo->prepare($sql);
+        $statement->execute([$tableName]);
+        $columns = [];
+        foreach ($statement->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $columns[] = Column::make(
+                (string) $row['column_name'],
+                $this->resolve_type((string) $row['data_type']),
+                ['nullable' => strtoupper((string) $row['is_nullable']) !== 'NO']
+            );
+        }
+        return $columns;
+    }
+
+    private function resolve_type(string $dataType): \Hbatis\Types\Type
+    {
+        $type = strtolower($dataType);
+        return match (true) {
+            str_contains($type, 'int') => new \Hbatis\Types\IntegerType(),
+            str_contains($type, 'bool') => new \Hbatis\Types\BooleanType(),
+            str_contains($type, 'numeric'), str_contains($type, 'decimal') => new \Hbatis\Types\NumericType(),
+            str_contains($type, 'float'), str_contains($type, 'double') => new \Hbatis\Types\FloatType(),
+            str_contains($type, 'json') => new \Hbatis\Types\JsonType(),
+            str_contains($type, 'blob'), str_contains($type, 'bytea') => new \Hbatis\Types\LargeBinaryType(),
+            str_contains($type, 'text') => new \Hbatis\Types\TextType(),
+            default => new \Hbatis\Types\StringType(255),
+        };
+    }
+}

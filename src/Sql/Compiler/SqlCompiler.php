@@ -1,0 +1,570 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Hbatis\Sql\Compiler;
+
+use Hbatis\Dialect\Dialect;
+use Hbatis\Orm\Exception\HbatisException;
+use Hbatis\Sql\BinaryExpression;
+use Hbatis\Sql\BetweenExpression;
+use Hbatis\Sql\BindParameter;
+use Hbatis\Sql\CaseExpression;
+use Hbatis\Sql\ClauseList;
+use Hbatis\Sql\ColumnRef;
+use Hbatis\Sql\CompiledStatement;
+use Hbatis\Sql\Delete;
+use Hbatis\Sql\FromClause;
+use Hbatis\Sql\FunctionCall;
+use Hbatis\Sql\Insert;
+use Hbatis\Sql\JoinClause;
+use Hbatis\Sql\Literal;
+use Hbatis\Sql\OrderByElement;
+use Hbatis\Sql\Select;
+use Hbatis\Sql\SqlElement;
+use Hbatis\Sql\UnaryExpression;
+use Hbatis\Sql\Update;
+use Hbatis\Sql\ValueList;
+use Hbatis\Sql\Window;
+
+/**
+ * SQL 编译器：把表达式树编译成方言相关的 SQL 文本 + 绑定参数。
+ *
+ * <p>参数顺序严格按出现顺序（外层 WHERE → 子查询 WHERE），子查询共享同一参数列表。</p>
+ */
+class SqlCompiler
+{
+    /** @var BindParameter[] */
+    private array $params = [];
+
+    public function __construct(private Dialect $dialect)
+    {
+    }
+
+    public function getDialect(): Dialect
+    {
+        return $this->dialect;
+    }
+
+    /** 编译任意语句。 */
+    public function compile(SqlElement $statement): CompiledStatement
+    {
+        $this->params = [];
+        $sql = $this->compile_statement($statement);
+        return new CompiledStatement($sql, $this->params);
+    }
+
+    private function compile_statement(SqlElement $statement): string
+    {
+        return match (true) {
+            $statement instanceof Literal => $statement->text,
+            $statement instanceof Select => $this->compile_select($statement),
+            $statement instanceof Insert => $this->compile_insert($statement),
+            $statement instanceof Update => $this->compile_update($statement),
+            $statement instanceof Delete => $this->compile_delete($statement),
+            default => throw new HbatisException('不支持的语句类型：' . $statement::class),
+        };
+    }
+
+    // ---------- SELECT ----------
+
+    private function compile_select(Select $select): string
+    {
+        $parts = [];
+        if ($select->ctes !== []) {
+            $ctes = [];
+            $recursive = false;
+            foreach ($select->ctes as $cte) {
+                $recursive = $recursive || ($cte['recursive'] ?? false);
+                $ctes[] = $this->dialect->quoteIdentifier($cte['name'])
+                    . ' AS (' . $this->compile_select_chain($cte['query']) . ')';
+            }
+            $parts[] = ($recursive ? 'WITH RECURSIVE ' : 'WITH ') . implode(', ', $ctes);
+        }
+        $parts[] = $this->compile_select_chain($select);
+        return implode(' ', $parts);
+    }
+
+    /** SELECT 语句体 + UNION 链（子查询 / CTE 体都走这里，保证 UNION 不丢失）。 */
+    private function compile_select_chain(Select $select): string
+    {
+        $sql = $this->compile_select_body($select);
+        foreach ($select->unionOps as $union) {
+            $sql .= ' ' . $union['op'] . ' ' . $this->compile_select_chain($union['select']);
+        }
+        return $sql;
+    }
+
+    private function compile_select_body(Select $select): string
+    {
+        if ($select->unpivot !== null) {
+            return $this->compile_unpivot($select);
+        }
+        $sql = 'SELECT ';
+        if ($select->distinct) {
+            $sql .= 'DISTINCT ';
+        }
+        $columns = $select->columns;
+        if ($select->pivot !== null) {
+            foreach ($this->pivot_columns($select) as $column) {
+                $columns[] = $column;
+            }
+        }
+        if ($columns === []) {
+            $sql .= '*';
+        } else {
+            $sql .= implode(', ', array_map(fn (SqlElement $c) => $this->compile_element($c), $columns));
+        }
+        $sql .= $this->compile_from_part($select);
+        $sql .= $this->compile_order_limit($select);
+        if ($select->forUpdate) {
+            $sql .= ' FOR UPDATE';
+        }
+        return $sql;
+    }
+
+    /** FROM / JOIN / WHERE / GROUP BY / HAVING。 */
+    private function compile_from_part(Select $select): string
+    {
+        $sql = '';
+        if ($select->froms !== []) {
+            $sql .= ' FROM ' . implode(', ', array_map(
+                fn (FromClause $f) => $this->compile_from($f),
+                $select->froms
+            ));
+        }
+        foreach ($select->joins as $join) {
+            $sql .= ' ' . $this->compile_join($join);
+        }
+        if ($select->where !== null && !$select->where->isEmpty()) {
+            $sql .= ' WHERE ' . $this->compile_clause_list($select->where);
+        }
+        if ($select->groupBy !== []) {
+            $sql .= ' GROUP BY ' . implode(', ', array_map(
+                fn (SqlElement $e) => $this->compile_element($e),
+                $select->groupBy
+            ));
+        }
+        if ($select->having !== null && !$select->having->isEmpty()) {
+            $sql .= ' HAVING ' . $this->compile_clause_list($select->having);
+        }
+        return $sql;
+    }
+
+    /** ORDER BY + LIMIT。 */
+    private function compile_order_limit(Select $select): string
+    {
+        $sql = '';
+        if ($select->orderBy !== []) {
+            $items = [];
+            foreach ($select->orderBy as $order) {
+                $items[] = $this->compile_element($order->expression)
+                    . ($order->ascending ? '' : ' DESC');
+            }
+            $sql .= ' ORDER BY ' . implode(', ', $items);
+        }
+        $sql .= $this->dialect->getLimitClause($select->limit, $select->offset);
+        return $sql;
+    }
+
+    /**
+     * PIVOT 展开成聚合列。
+     *
+     * @return SqlElement[]
+     */
+    private function pivot_columns(Select $select): array
+    {
+        $pivot = $select->pivot;
+        if ($pivot === null) {
+            return [];
+        }
+        $pivotColumn = $pivot->pivotColumn;
+        if ($pivotColumn === null) {
+            $pivotColumn = $select->groupBy[0] ?? null;
+        }
+        if ($pivotColumn === null) {
+            throw new HbatisException('PIVOT 需要指定透视列或至少一个 GROUP BY 列');
+        }
+        $columns = [];
+        foreach ($pivot->categories as $category) {
+            $case = CaseExpression::of()->when($pivotColumn->eq($category), $pivot->valueColumn);
+            $function = new FunctionCall(strtoupper($pivot->aggregate), [$case]);
+            $columns[] = $function->label((string) $category);
+        }
+        return $columns;
+    }
+
+    /** UNPIVOT 展开成 UNION ALL。 */
+    private function compile_unpivot(Select $select): string
+    {
+        $unpivot = $select->unpivot;
+        if ($unpivot === null) {
+            return $this->compile_select_body($select);
+        }
+        $keep = [];
+        foreach ($unpivot->keepColumns as $column) {
+            $keep[] = $this->compile_element($column);
+        }
+        $keepSql = $keep === [] ? '*' : implode(', ', $keep);
+        $branches = [];
+        foreach ($unpivot->valueColumns as $column) {
+            $name = $this->element_name($column);
+            $branch = 'SELECT ' . $keepSql
+                . ', ' . $this->quote_string_literal($name)
+                . ' AS ' . $this->dialect->quoteIdentifier($unpivot->nameColumn)
+                . ', ' . $this->compile_element($column)
+                . ' AS ' . $this->dialect->quoteIdentifier($unpivot->valueColumn);
+            $branch .= $this->compile_from_part($select);
+            $branches[] = $branch;
+        }
+        $sql = implode(' UNION ALL ', $branches);
+        $sql .= $this->compile_order_limit($select);
+        return $sql;
+    }
+
+    /** 元素的显示名（用于 UNPIVOT 的名称常量列）。 */
+    private function element_name(SqlElement $element): string
+    {
+        if ($element instanceof ColumnRef) {
+            return $element->getLabel() ?? $element->getName();
+        }
+        throw new HbatisException('UNPIVOT 的待展开列必须是列引用');
+    }
+
+    /** 字符串字面量（按方言转义）。 */
+    private function quote_string_literal(string $value): string
+    {
+        if ($this->dialect->getName() === 'mysql') {
+            return "'" . str_replace(['\\', "'"], ['\\\\', "''"], $value) . "'";
+        }
+        return "'" . str_replace("'", "''", $value) . "'";
+    }
+
+    private function compile_from(FromClause $from): string
+    {
+        if ($from->source instanceof Select) {
+            return '(' . $this->compile_select_chain($from->source) . ')'
+                . ($from->alias !== null ? ' ' . $this->dialect->quoteIdentifier($from->alias) : '');
+        }
+        $table = $from->source;
+        $name = $this->dialect->quoteIdentifier($table->name);
+        if ($from->alias !== null) {
+            $name .= ' ' . $this->dialect->quoteIdentifier($from->alias);
+        }
+        return $name;
+    }
+
+    private function compile_join(JoinClause $join): string
+    {
+        $sql = $join->type . ' JOIN ' . $this->compile_from(FromClause::of($join->target, $join->alias));
+        if ($join->on !== null) {
+            $sql .= ' ON ' . $this->compile_element($join->on);
+        }
+        return $sql;
+    }
+
+    // ---------- INSERT ----------
+
+    private function compile_insert(Insert $insert): string
+    {
+        $sql = 'INSERT INTO ' . $this->dialect->quoteIdentifier($insert->table->name);
+        $columns = array_keys($insert->rows[0] ?? []);
+        if ($insert->columns !== []) {
+            $columns = $insert->columns;
+        }
+        if ($columns !== []) {
+            $sql .= ' (' . implode(', ', array_map(
+                fn (string $c) => $this->dialect->quoteIdentifier($c),
+                $columns
+            )) . ')';
+        }
+        if ($insert->selectFrom !== null) {
+            $sql .= ' ' . $this->compile_select_body($insert->selectFrom);
+        } else {
+            $rows = [];
+            foreach ($insert->rows as $row) {
+                $cells = [];
+                foreach ($columns as $column) {
+                    $value = $row[$column] ?? null;
+                    if ($value instanceof SqlElement) {
+                        $cells[] = $this->compile_element($value);
+                    } else {
+                        $cells[] = $this->compile_element(BindParameter::of($value, $this->column_type($column)));
+                    }
+                }
+                $rows[] = '(' . implode(', ', $cells) . ')';
+            }
+            $sql .= ' VALUES ' . implode(', ', $rows);
+        }
+        if ($insert->conflictColumns !== []) {
+            $sql .= $this->compile_upsert_suffix($insert);
+        } elseif ($insert->updateColumns !== []) {
+            $sql .= $this->compile_upsert_suffix($insert);
+        }
+        if ($insert->returning !== [] && $this->dialect->supportsReturning()) {
+            $sql .= ' RETURNING ' . implode(', ', array_map(
+                fn (SqlElement $e) => $this->compile_element($e),
+                $insert->returning
+            ));
+        }
+        return $sql;
+    }
+
+    private function compile_upsert_suffix(Insert $insert): string
+    {
+        $table = $this->dialect->quoteIdentifier($insert->table->name);
+        $updateColumns = $insert->updateColumns;
+        if ($updateColumns === []) {
+            $updateColumns = array_values(array_diff(
+                array_keys($insert->rows[0] ?? []),
+                $insert->conflictColumns
+            ));
+        }
+        if (!$this->dialect->supportsUpsert()) {
+            throw new HbatisException('当前方言不支持 UPSERT：' . $this->dialect->getName());
+        }
+        if ($this->dialect->getName() === 'mysql') {
+            $sets = [];
+            foreach ($updateColumns as $column) {
+                $sets[] = $this->dialect->quoteIdentifier($column)
+                    . ' = VALUES(' . $this->dialect->quoteIdentifier($column) . ')';
+            }
+            return ' ON DUPLICATE KEY UPDATE ' . implode(', ', $sets);
+        }
+        $conflict = implode(', ', array_map(
+            fn (string $c) => $this->dialect->quoteIdentifier($c),
+            $insert->conflictColumns
+        ));
+        $sets = [];
+        foreach ($updateColumns as $column) {
+            $sets[] = $this->dialect->quoteIdentifier($column) . ' = EXCLUDED.'
+                . $this->dialect->quoteIdentifier($column);
+        }
+        $suffix = ' ON CONFLICT (' . $conflict . ') DO UPDATE SET ' . implode(', ', $sets);
+        if ($this->dialect->getName() === 'sqlite') {
+            $suffix = ' ON CONFLICT (' . $conflict . ') DO UPDATE SET ' . implode(', ', $sets);
+        }
+        return $suffix;
+    }
+
+    // ---------- UPDATE / DELETE ----------
+
+    private function compile_update(Update $update): string
+    {
+        if ($update->sets === []) {
+            throw new HbatisException('UPDATE 至少需要一个 SET 子句');
+        }
+        $this->require_dml_guard($update->where, 'UPDATE', $update->table->name);
+        $sql = 'UPDATE ' . $this->dialect->quoteIdentifier($update->table->name) . ' SET ';
+        $sets = [];
+        foreach ($update->sets as $column => $value) {
+            $sets[] = $this->dialect->quoteIdentifier((string) $column) . ' = '
+                . $this->compile_element($value);
+        }
+        $sql .= implode(', ', $sets);
+        if ($update->where !== null && !$update->where->isEmpty()) {
+            $sql .= ' WHERE ' . $this->compile_clause_list($update->where);
+        }
+        if ($update->returning !== [] && $this->dialect->supportsReturning()) {
+            $sql .= ' RETURNING ' . implode(', ', array_map(
+                fn (SqlElement $e) => $this->compile_element($e),
+                $update->returning
+            ));
+        }
+        return $sql;
+    }
+
+    private function compile_delete(Delete $delete): string
+    {
+        $this->require_dml_guard($delete->where, 'DELETE', $delete->table->name);
+        $sql = 'DELETE FROM ' . $this->dialect->quoteIdentifier($delete->table->name);
+        if ($delete->where !== null && !$delete->where->isEmpty()) {
+            $sql .= ' WHERE ' . $this->compile_clause_list($delete->where);
+        }
+        if ($delete->returning !== [] && $this->dialect->supportsReturning()) {
+            $sql .= ' RETURNING ' . implode(', ', array_map(
+                fn (SqlElement $e) => $this->compile_element($e),
+                $delete->returning
+            ));
+        }
+        return $sql;
+    }
+
+    /** DML 安全护栏：无 WHERE 的 UPDATE / DELETE 直接报错。 */
+    private function require_dml_guard(?ClauseList $where, string $operation, string $table): void
+    {
+        if ($where === null || $where->isEmpty()) {
+            throw new HbatisException(
+                $operation . ' ' . $table . ' 缺少 WHERE 条件，已阻止全表操作');
+        }
+    }
+
+    // ---------- 表达式 ----------
+
+    private function compile_element(SqlElement $element): string
+    {
+        return match (true) {
+            $element instanceof ColumnRef => $this->compile_column_ref($element),
+            $element instanceof BindParameter => $this->compile_bind($element),
+            $element instanceof Literal => $this->compile_literal($element),
+            $element instanceof BinaryExpression => $this->compile_binary($element),
+            $element instanceof BetweenExpression => $this->compile_between($element),
+            $element instanceof UnaryExpression => $element->postfix
+                ? $this->compile_element($element->operand) . ' ' . $element->operator
+                : $element->operator . ' ' . $this->compile_element($element->operand),
+            $element instanceof ClauseList => $this->compile_clause_list($element),
+            $element instanceof ValueList => $this->compile_value_list($element),
+            $element instanceof FunctionCall => $this->compile_function($element),
+            $element instanceof CaseExpression => $this->compile_case($element),
+            $element instanceof Select => '(' . $this->compile_select_chain($element) . ')',
+            default => throw new HbatisException('不支持的表达式类型：' . $element::class),
+        };
+    }
+
+    private function compile_literal(Literal $literal): string
+    {
+        $sql = $literal->text;
+        if ($literal->getLabel() !== null) {
+            $sql .= ' AS ' . $this->dialect->quoteIdentifier($literal->getLabel());
+        }
+        return $sql;
+    }
+
+    private function compile_column_ref(ColumnRef $ref): string
+    {
+        $sql = $this->dialect->quoteIdentifier($ref->getName());
+        $table = $ref->getTable();
+        if ($table !== null) {
+            $prefix = $table->alias ?? $table->name;
+            $sql = $this->dialect->quoteIdentifier($prefix) . '.' . $sql;
+        }
+        if ($ref->getLabel() !== null) {
+            $sql .= ' AS ' . $this->dialect->quoteIdentifier($ref->getLabel());
+        }
+        return $sql;
+    }
+
+    private function compile_bind(BindParameter $param): string
+    {
+        $this->params[] = $param;
+        return '?';
+    }
+
+    private function compile_binary(BinaryExpression $binary): string
+    {
+        $sql = $this->compile_element($binary->left)
+            . ' ' . $binary->operator . ' '
+            . $this->compile_element($binary->right);
+        if ($binary->negate) {
+            $sql = 'NOT (' . $sql . ')';
+        }
+        if ($binary->getLabel() !== null) {
+            $sql .= ' AS ' . $this->dialect->quoteIdentifier($binary->getLabel());
+        }
+        return $sql;
+    }
+
+    private function compile_between(BetweenExpression $between): string
+    {
+        $sql = $this->compile_element($between->operand)
+            . ($between->negate ? ' NOT BETWEEN ' : ' BETWEEN ')
+            . $this->compile_element($between->getLow())
+            . ' AND ' . $this->compile_element($between->getHigh());
+        return $sql;
+    }
+
+    private function compile_clause_list(ClauseList $list): string
+    {
+        if ($list->isEmpty()) {
+            return '';
+        }
+        $parts = [];
+        foreach ($list->getClauses() as $clause) {
+            $parts[] = $this->compile_element($clause);
+        }
+        return '(' . implode(' ' . $list->getOperator() . ' ', $parts) . ')';
+    }
+
+    private function compile_value_list(ValueList $list): string
+    {
+        $parts = [];
+        foreach ($list->getValues() as $value) {
+            $parts[] = $this->compile_element($value);
+        }
+        return '(' . implode(', ', $parts) . ')';
+    }
+
+    private function compile_function(FunctionCall $function): string
+    {
+        $args = [];
+        foreach ($function->arguments as $argument) {
+            $args[] = $this->compile_element($argument);
+        }
+        $sql = $function->name . '(';
+        if ($function->distinct) {
+            $sql .= 'DISTINCT ';
+        }
+        $sql .= implode(', ', $args) . ')';
+        $over = $function->getOver();
+        if ($over !== null) {
+            $sql .= ' ' . $this->compile_window($over);
+        }
+        if ($function->getLabel() !== null) {
+            $sql .= ' AS ' . $this->dialect->quoteIdentifier($function->getLabel());
+        }
+        return $sql;
+    }
+
+    /** OVER 窗口子句。 */
+    private function compile_window(Window $window): string
+    {
+        $parts = [];
+        if ($window->getPartitionBy() !== []) {
+            $parts[] = 'PARTITION BY ' . implode(', ', array_map(
+                fn (SqlElement $e) => $this->compile_element($e),
+                $window->getPartitionBy()
+            ));
+        }
+        if ($window->getOrderBy() !== []) {
+            $items = [];
+            foreach ($window->getOrderBy() as $order) {
+                $items[] = $this->compile_element($order->expression)
+                    . ($order->ascending ? '' : ' DESC');
+            }
+            $parts[] = 'ORDER BY ' . implode(', ', $items);
+        }
+        $frame = $window->getFrame();
+        if ($frame !== null && trim($frame) !== '') {
+            $parts[] = trim($frame);
+        }
+        return 'OVER (' . implode(' ', $parts) . ')';
+    }
+
+    private function compile_case(CaseExpression $case): string
+    {
+        $operand = $case->getOperand();
+        $sql = 'CASE ';
+        if ($operand !== null) {
+            $sql .= $this->compile_element($operand) . ' ';
+        }
+        foreach ($case->getWhens() as [$condition, $result]) {
+            $sql .= ($operand !== null ? 'WHEN ' : 'WHEN ') . $this->compile_element($condition)
+                . ' THEN ' . $this->compile_element($result) . ' ';
+        }
+        $else = $case->getElseValue();
+        if ($else !== null) {
+            $sql .= 'ELSE ' . $this->compile_element($else) . ' ';
+        }
+        $sql .= 'END';
+        if ($case->getLabel() !== null) {
+            $sql .= ' AS ' . $this->dialect->quoteIdentifier($case->getLabel());
+        }
+        return $sql;
+    }
+
+    /** 列类型（用于类型化绑定）。 */
+    private function column_type(string $column): ?\Hbatis\Types\Type
+    {
+        return null;
+    }
+}
