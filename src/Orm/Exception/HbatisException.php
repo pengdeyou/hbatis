@@ -37,6 +37,12 @@ class HbatisException extends RuntimeException
         return new self($message);
     }
 
+    /** 连接池耗尽（借出超时）。 */
+    public static function poolTimeout(int $maxSize, float $seconds): self
+    {
+        return new self("连接池已耗尽（上限 {$maxSize}），等待 {$seconds} 秒仍未取得连接");
+    }
+
     /** 找不到对象。 */
     public static function noSuchTable(string $name): self
     {

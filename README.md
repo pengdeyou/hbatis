@@ -106,10 +106,19 @@ $engine = create_engine('mssql://sa:password@localhost:1433/mydb');
 
 // 通用参数
 $engine = create_engine('mysql://root@localhost/mydb', [
-    'echo' => true,     // 打印 SQL 与参数
-    'pool_size' => 5,   // 连接池大小
+    'echo' => true,             // 打印 SQL 与参数
+    'pool_size' => 5,           // 最大连接数（默认 8）
+    'min_idle' => 1,            // 最小空闲连接（预留）
+    'borrow_timeout' => 30.0,   // 借出超时秒数，池耗尽时抛异常
+    'idle_timeout' => 60.0,     // 空闲连接回收秒数（0=不回收）
+    'max_lifetime' => 3600.0,   // 连接最大存活秒数（0=不限制）
+    'validate_on_borrow' => true, // 借出前健康检查（SELECT 1）
 ]);
 ```
+
+`Engine` 内置真正的连接池：`connect()` 从池中借出，`close()` 归还（幂等），`dispose()` 关闭全部。池耗尽时按 `borrow_timeout` 等待，超时抛异常；归还时自动回滚未提交事务；损坏连接可用 `Connection::discard()` 丢弃而不归还。运行统计用 `$engine->poolStats()`（mode / active / idle / created / borrowed / returned / discarded / timeouts）。
+
+> **内存 SQLite**（`sqlite:///:memory:`）自动使用「共享单连接」模式——多个 PDO 等于多个互不可见的库，因此强制共用同一连接、借出不阻塞；文件型 / MySQL / PostgreSQL 走标准池模式。池为单进程同步语义，协程并行（如 Swoole）建议每个协程独立 Engine。
 
 ### Connection —— 数据库连接
 
@@ -737,7 +746,7 @@ vendor/bin/phpunit                    # 全部
 vendor/bin/phpunit --filter CoreTest  # 单个测试类
 ```
 
-当前 **74 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
+当前 **86 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
 
 - `CoreTest` —— SQL 表达式语言：增删改查、条件组合、排序分页、聚合、JOIN、子查询、UNION、CTE、CASE、批量插入、UPSERT、事务回滚、反射
 - `CoreAdvancedTest` —— 窗口函数、PIVOT / UNPIVOT、递归 CTE、批量 CASE WHEN 更新、子查询内 UNION 保留
@@ -747,6 +756,7 @@ vendor/bin/phpunit --filter CoreTest  # 单个测试类
 - `DialectTest` —— 方言差异：引号、类型渲染、分页语法、自增 DDL、URL 解析
 - `MultiDialectIT` —— **真实数据库**验证：MySQL 8.4 / PostgreSQL 16 / SQLite 核心 CRUD 与 ORM 往返
 - `SnowflakeTest` —— 雪花 ID：唯一性、单调性、跨 worker 隔离、时间戳回解、非法参数
+- `ConnectionPoolTest` —— 连接池：借出/归还复用、容量上限、借出超时、幂等关闭、事务回滚、损坏丢弃、最大生命周期回收、健康检查、内存 SQLite 共享单连接、统计
 
 集成测试连接可用环境变量覆盖：`HBATIS_IT_MYSQL_URL` / `HBATIS_IT_POSTGRES_URL` / `HBATIS_IT_SQLITE_URL`；**数据库不可用时自动跳过**，不影响构建。
 

@@ -18,6 +18,7 @@ use Hbatis\Sql\SqlElement;
 class Connection
 {
     private bool $inTransaction = false;
+    private bool $closed = false;
 
     public function __construct(
         private Engine $engine,
@@ -143,12 +144,34 @@ class Connection
         }
     }
 
-    /** 释放连接（归还连接池）。 */
+    /** 是否已归还连接池。 */
+    public function isClosed(): bool
+    {
+        return $this->closed;
+    }
+
+    /** 丢弃连接（连接损坏时不归还连接池），随后归还槽位。 */
+    public function discard(): void
+    {
+        if ($this->closed) {
+            return;
+        }
+        $this->engine->discardConnection($this->pdo);
+        $this->inTransaction = false;
+        $this->closed = true;
+    }
+
+    /** 释放连接（归还连接池，幂等）。 */
     public function close(): void
     {
+        if ($this->closed) {
+            return;
+        }
         if ($this->inTransaction && $this->pdo->inTransaction()) {
             $this->pdo->rollBack();
         }
         $this->inTransaction = false;
+        $this->closed = true;
+        $this->engine->releaseConnection($this->pdo);
     }
 }

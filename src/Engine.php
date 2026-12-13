@@ -27,10 +27,7 @@ use Hbatis\Sql\SqlElement;
  */
 class Engine
 {
-    /** @var \PDO[] 连接池 */
-    private array $pool = [];
-
-    private int $cursor = 0;
+    private ConnectionPool $connectionPool;
     private bool $echo;
     private Dialect $dialect;
     private SqlCompiler $compiler;
@@ -44,6 +41,17 @@ class Engine
         $this->echo = (bool) ($options['echo'] ?? false);
         $this->dialect = $this->resolve_dialect($url, $options['dialect'] ?? null);
         $this->compiler = new SqlCompiler($this->dialect);
+        $this->connectionPool = new ConnectionPool(
+            factory: fn (): \PDO => $this->create_pdo(),
+            maxSize: max(1, (int) ($options['pool_size'] ?? 8)),
+            minIdle: max(0, (int) ($options['min_idle'] ?? 0)),
+            borrowTimeout: max(0.0, (float) ($options['borrow_timeout'] ?? 30.0)),
+            idleTimeout: max(0.0, (float) ($options['idle_timeout'] ?? 0.0)),
+            maxLifetime: max(0.0, (float) ($options['max_lifetime'] ?? 0.0)),
+            validateOnBorrow: (bool) ($options['validate_on_borrow'] ?? false),
+            // 内存 SQLite 多 PDO 等于多个互不可见的库，强制共享单连接
+            sharedSingle: $this->isInMemorySqlite($url),
+        );
     }
 
     /** 便捷构造。 */
@@ -79,10 +87,34 @@ class Engine
         return $this->echo;
     }
 
-    /** 取出连接。 */
+    /** 从连接池借出连接。 */
     public function connect(): Connection
     {
-        return new Connection($this, $this->checkout());
+        return new Connection($this, $this->connectionPool->borrow());
+    }
+
+    /** 归还连接到池（由 Connection::close() 调用）。 */
+    public function releaseConnection(\PDO $pdo): void
+    {
+        $this->connectionPool->release($pdo);
+    }
+
+    /** 丢弃损坏连接（由 Connection 在致命错误时调用）。 */
+    public function discardConnection(\PDO $pdo): void
+    {
+        $this->connectionPool->discard($pdo);
+    }
+
+    /** 连接池运行统计。 */
+    public function poolStats(): array
+    {
+        return $this->connectionPool->stats();
+    }
+
+    /** 底层连接池。 */
+    public function getPool(): ConnectionPool
+    {
+        return $this->connectionPool;
     }
 
     /**
@@ -121,31 +153,19 @@ class Engine
         }
     }
 
-    /** 释放所有连接。 */
+    /** 关闭连接池，释放所有连接。 */
     public function dispose(): void
     {
-        foreach ($this->pool as $pdo) {
-            $pdo = null;
-        }
-        $this->pool = [];
+        $this->connectionPool->close();
     }
 
     // ---------- 内部 ----------
 
-    /** 借用连接（简单池：按池大小轮转）。 */
-    private function checkout(): \PDO
+    /** 是否为 SQLite 内存库（必须共享单连接）。 */
+    private function isInMemorySqlite(string $url): bool
     {
-        if ($this->pool !== []) {
-            $index = $this->cursor % count($this->pool);
-            $this->cursor++;
-            return $this->pool[$index];
-        }
-        $pdo = $this->create_pdo();
-        $poolSize = max(1, (int) ($this->options['pool_size'] ?? 1));
-        if (count($this->pool) < $poolSize) {
-            $this->pool[] = $pdo;
-        }
-        return $pdo;
+        return str_starts_with(strtolower($url), 'sqlite:')
+            && str_contains($url, ':memory:');
     }
 
     /** 建立 PDO 连接。 */
