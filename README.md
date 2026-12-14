@@ -824,7 +824,7 @@ $engine->callFunction('calc', [new ProcedureParam(10, new IntegerType())]);
 | MySQL | `CALL sp(?)` | `SELECT fn(?)` | 不支持 | 否 |
 | PostgreSQL | `CALL sp(?)` | `SELECT fn(?)` | `SELECT * FROM fn(?)` | **是** |
 | Oracle | `BEGIN sp(?); END;` | `SELECT fn(?) FROM dual` | `SELECT * FROM TABLE(fn(?))` | **是** |
-| SQL Server | `EXEC sp ?` | `SELECT fn(?)` | `SELECT fn(?)` | 否 |
+| SQL Server | `EXEC sp ?` | `SELECT fn(?)` | `SELECT * FROM fn(?)` | 否 |
 | SQLite | 不支持 | `SELECT fn(?)` | 不支持 | 否 |
 
 PostgreSQL / Oracle 对未定型参数按字符推断，函数重载时会「选错签名」，
