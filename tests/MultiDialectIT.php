@@ -479,6 +479,66 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
         $engine->dispose();
     }
 
+
+    /**
+     * 版本化迁移在真库上的行为（各方言的 ALTER 语法不同）。
+     */
+    #[DataProvider('targetProvider')]
+    public function testMigration(string $id): void
+    {
+        $engine = $this->connect($id);
+        if ($engine === null) {
+            return;
+        }
+        if ($id === 'sqlite') {
+            $this->markTestSkipped('SQLite 不支持 DROP COLUMN，回滚路径由单测覆盖');
+        }
+
+        $metadata = new MetaData();
+        $metadata->add_table(new \Hbatis\Schema\Table(
+            'it_mig_users',
+            $metadata,
+            SchemaColumn::make('id', new IntegerType(), ['primary_key' => true, 'autoincrement' => true]),
+            SchemaColumn::make('name', new StringType(50)),
+        ));
+        $metadata->drop_all($engine);
+        $metadata->create_all($engine);
+
+        // 清掉可能残留的版本表，保证从零开始
+        $engine->execute(new \Hbatis\Sql\Literal(
+            'DROP TABLE IF EXISTS ' . $engine->getDialect()->quoteIdentifier('hbatis_schema_version')
+        ));
+
+        $runner = new \Hbatis\Schema\Migration\MigrationRunner($engine, [
+            \Hbatis\Schema\Migration\Migration::make('001', '加昵选列', [
+                new \Hbatis\Schema\Migration\AddColumn(
+                    'it_mig_users',
+                    SchemaColumn::make('nickname', new StringType(50))
+                ),
+            ], [
+                new \Hbatis\Schema\Migration\DropColumn('it_mig_users', 'nickname'),
+            ]),
+        ]);
+
+        $this->assertSame(1, $runner->apply());
+        $this->assertSame(['001'], $runner->appliedVersions());
+
+        $reflected = (new MetaData())->reflect($engine, 'it_mig_users');
+        $this->assertContains('nickname', $reflected->getColumnNames());
+
+        // 回滚：列应被删掉
+        $this->assertSame(1, $runner->rollback());
+        $reflected = (new MetaData())->reflect($engine, 'it_mig_users');
+        $this->assertNotContains('nickname', $reflected->getColumnNames());
+
+        // 清理版本表
+        $engine->execute(new \Hbatis\Sql\Literal(
+            'DROP TABLE IF EXISTS ' . $engine->getDialect()->quoteIdentifier('hbatis_schema_version')
+        ));
+        $metadata->drop_all($engine);
+        $engine->dispose();
+    }
+
 }
 
 

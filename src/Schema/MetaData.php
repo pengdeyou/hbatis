@@ -178,9 +178,10 @@ class MetaData
         $columns = [];
         foreach ($statement->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             $columns[] = Column::make(
-                (string) $row['column_name'],
-                $this->resolve_type((string) $row['data_type']),
-                ['nullable' => strtoupper((string) $row['is_nullable']) !== 'NO']
+                // MySQL 8 的 information_schema 列名是大写，PostgreSQL 等是小写
+                (string) ($row['column_name'] ?? $row['COLUMN_NAME'] ?? ''),
+                $this->resolve_type((string) ($row['data_type'] ?? $row['DATA_TYPE'] ?? 'VARCHAR')),
+                ['nullable' => strtoupper((string) ($row['is_nullable'] ?? $row['IS_NULLABLE'] ?? 'NO')) !== 'NO']
             );
         }
         return $columns;

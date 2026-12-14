@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Hbatis\Dialect;
 
+use Hbatis\Schema\Column;
 use Hbatis\Types\Type;
 
 /** PostgreSQL 方言。 */
@@ -109,5 +110,29 @@ class PostgreSqlDialect extends Dialect
     public function indexExistsSql(): string
     {
         return 'SELECT COUNT(*) FROM pg_indexes WHERE indexname = ?';
+    }
+
+    /**
+     * PostgreSQL 改列要拆成两条：改类型 + 改可空。
+     *
+     * <p>PostgreSQL 不接受完整的列定义（{@code ALTER COLUMN c "c" TYPE ...} 是非法语法）。</p>
+     */
+    public function renderAlterColumn(string $table, string $column, ?Column $definition): array
+    {
+        if ($definition === null) {
+            return [];
+        }
+        $prefix = 'ALTER TABLE ' . $this->quoteIdentifier($table)
+            . ' ALTER COLUMN ' . $this->quoteIdentifier($column);
+        $sqls = [];
+        if ($definition->type !== null) {
+            $sqls[] = $prefix . ' TYPE ' . $definition->type->getSqlType($this);
+        }
+        if (!$definition->nullable) {
+            $sqls[] = $prefix . ' SET NOT NULL';
+        } elseif ($definition->default === null && $definition->serverDefault === null) {
+            $sqls[] = $prefix . ' DROP NOT NULL';
+        }
+        return $sqls;
     }
 }

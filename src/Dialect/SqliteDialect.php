@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Hbatis\Dialect;
 
+use Hbatis\Schema\Column;
 use Hbatis\Types\Type;
 
 /** SQLite 方言。 */
@@ -86,5 +87,19 @@ class SqliteDialect extends Dialect
     public function indexExistsSql(): string
     {
         return "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?";
+    }
+
+    /** SQLite 不支持删除列。 */
+    public function renderDropColumn(string $table, string $column): array
+    {
+        throw new \Hbatis\Orm\Exception\HbatisException(
+            'SQLite 不支持 DROP COLUMN，请改用重建表的方式迁移');
+    }
+
+    /** SQLite 不支持修改列。 */
+    public function renderAlterColumn(string $table, string $column, ?Column $definition): array
+    {
+        throw new \Hbatis\Orm\Exception\HbatisException(
+            'SQLite 不支持 ALTER COLUMN，请改用重建表的方式迁移');
     }
 }

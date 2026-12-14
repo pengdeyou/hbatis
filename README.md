@@ -24,6 +24,7 @@
 - [读写分离](#读写分离)
 - [存储过程与函数](#存储过程与函数)
 - [水平分片](#水平分片)
+- [版本化迁移](#版本化迁移)
 - [查询 API](#查询-api)
 - [数据库方言](#数据库方言)
 - [扩展：雪花 ID](#扩展雪花-id)
@@ -898,6 +899,46 @@ $rows = $session->query(Order::class)->all();   // 跨分片查询并合并结�
 
 ---
 
+## 版本化迁移
+
+`create_all` 只负责建表，**改了实体结构不会改已有表**（加列 / 改类型要用迁移）。
+迁移提供版本登记、可审查脚本与破坏性变更保护。
+
+```php
+use Hbatis\Schema\Migration\{Migration, MigrationRunner, AddColumn, DropColumn};
+use Hbatis\Schema\Column;
+use Hbatis\Types\StringType;
+
+$runner = new MigrationRunner($engine, [
+    Migration::make('20260101_001', '给用户表加昵称', [
+        new AddColumn('users', Column::make('nickname', new StringType(50))),
+    ], [
+        new DropColumn('users', 'nickname'),      // 回滚
+    ]),
+]);
+
+echo $runner->plan();        // 待应用清单
+echo $runner->toScript();    // 导出 SQL 供人工审查
+$runner->apply();           // 执行并登记版本
+$runner->rollback();        // 回滚最近一次
+```
+
+**行为说明**
+
+| 项 | 规则 |
+| --- | --- |
+| 版本登记 | 已应用的版本记录在 `hbatis_schema_version` 表，重复执行不会重复应用 |
+| 排序 | 按版本号升序应用（建议用零填充的可排序版本号） |
+| 破坏性变更 | 删列 / 改类型默认**拒绝执行**，需显式 `allowDestructive(true)` 放行 |
+| 执行方式 | 逐条自动提交，**不在单个事务内**（MySQL 的 DDL 本就不可回滚；PostgreSQL 上 PDO 的 DDL 与事务组合会污染事务状态） |
+| 回滚 | 迁移需声明 `downChanges` 才能回滚，否则拒绝 |
+
+**支持的变更类型**：`AddColumn`、`DropColumn`、`AlterColumn`、`CreateIndex`、`DropIndex`、`RawSql`（原生 SQL，用于数据订正）。
+各方言的 ALTER 语法不同（Oracle 用 `MODIFY (...)`、SQL Server 用 `ALTER COLUMN`、PostgreSQL 改列拆成两条），由方言层统一处理；
+**SQLite 不支持 `DROP COLUMN` / `ALTER COLUMN`**，这类迁移在 SQLite 上会直接报错。
+
+---
+
 ## 查询 API
 
 ```php
@@ -1034,7 +1075,7 @@ vendor/bin/phpunit                    # 全部
 vendor/bin/phpunit --filter CoreTest  # 单个测试类
 ```
 
-当前 **202 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
+当前 **215 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
 
 - `CoreTest` —— SQL 表达式语言：增删改查、条件组合、排序分页、聚合、JOIN、子查询、UNION、CTE、CASE、批量插入、UPSERT、事务回滚、反射
 - `CoreAdvancedTest` —— 窗口函数、PIVOT / UNPIVOT、递归 CTE、批量 CASE WHEN 更新、子查询内 UNION 保留
@@ -1053,6 +1094,7 @@ vendor/bin/phpunit --filter CoreTest  # 单个测试类
 - `ShardingTest` —— 水平分片：写路由、跨分片查询合并、分片键命中单分片、主键跨分片查找、更新删除归属分片、条件更新跨分片、实体级批量分组、固定分片、mapping 级批量拦截
 - `DdlTest` —— DDL 幂等：重复建表不报错、缺失的表仍会补建、索引不重复创建、强制重建报错、删表幂等
 - `RedisCacheTest` —— Redis 二级缓存：读写删除、命名空间失效、TTL 过期、跨实例共享、跨 Engine 命中、统计、JSON / PHP 序列化往返（Redis 不可用时自动跳过）
+- `MigrationTest` —— 版本化迁移：计划、脚本导出、应用与版本登记、重复执行幂等、破坏性变更拦截与放行、回滚、版本表、版本顺序
 
 集成测试连接可用环境变量覆盖：`HBATIS_IT_MYSQL_URL` / `HBATIS_IT_POSTGRES_URL` / `HBATIS_IT_SQLITE_URL`；**数据库不可用时自动跳过**，不影响构建。
 

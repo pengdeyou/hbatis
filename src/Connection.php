@@ -88,10 +88,18 @@ class Connection
             ) . PHP_EOL;
         }
         try {
-            $statement = $this->pdo->prepare($compiled->sql);
-            $this->bind_all($statement, $compiled->params);
-            $statement->execute();
-            $result = $this->build_result($statement);
+            // DDL 走 exec()：MySQL 的 prepared statement 不支持 ALTER/CREATE；
+            // PDO_PGSQL 在 prepare 无结果集的语句时会内部调用 lastval()，
+            // 本会话没取过序列值时该查询报错，会把当前事务打成 aborted。
+            if ($this->is_ddl($compiled->sql)) {
+                $affected = $this->pdo->exec($compiled->sql);
+                $result = new Result([], [], (int) $affected);
+            } else {
+                $statement = $this->pdo->prepare($compiled->sql);
+                $this->bind_all($statement, $compiled->params);
+                $statement->execute();
+                $result = $this->build_result($statement);
+            }
         } catch (\PDOException $e) {
             if ($events->has(Event::HANDLE_ERROR)) {
                 $events->dispatch(Event::HANDLE_ERROR, [$this, $compiled, $e]);
@@ -149,6 +157,17 @@ class Connection
                 $statement->bindValue($position, $value);
             }
         }
+    }
+
+    /** 是否为 DDL 语句（走 PDO::exec 而非 prepare）。 */
+    private function is_ddl(string $sql): bool
+    {
+        // 去掉前导注释与空白
+        $stripped = preg_replace('/^\s*(--[^\n]*\n|\/\*.*?\*\/\s*)*/s', '', $sql) ?? $sql;
+        return preg_match(
+            '/^(CREATE|ALTER|DROP|TRUNCATE|COMMENT|GRANT|REVOKE|RENAME)\b/i',
+            ltrim($stripped)
+        ) === 1;
     }
 
     /** 开启事务。 */

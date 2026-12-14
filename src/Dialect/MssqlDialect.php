@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Hbatis\Dialect;
 
+use Hbatis\Schema\Column;
 use Hbatis\Types\Type;
 
 /** Microsoft SQL Server 方言。 */
@@ -89,5 +90,22 @@ class MssqlDialect extends Dialect
     public function indexExistsSql(): string
     {
         return 'SELECT COUNT(*) FROM sys.indexes WHERE name = ?';
+    }
+
+    /** SQL Server 新增列不带 COLUMN 关键字。 */
+    public function renderAddColumn(string $table, Column $column): array
+    {
+        return ['ALTER TABLE ' . $this->quoteIdentifier($table)
+            . ' ADD ' . $this->renderColumnDefinition($column)];
+    }
+
+    /** SQL Server 修改列用 ALTER COLUMN。 */
+    public function renderAlterColumn(string $table, string $column, ?Column $definition): array
+    {
+        if ($definition === null) {
+            return [];
+        }
+        return ['ALTER TABLE ' . $this->quoteIdentifier($table)
+            . ' ALTER COLUMN ' . $this->renderColumnDefinition($definition)];
     }
 }

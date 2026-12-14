@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Hbatis\Dialect;
 
+use Hbatis\Schema\Column;
 use Hbatis\Types\Type;
 
 /** Oracle 方言。 */
@@ -128,5 +129,22 @@ class OracleDialect extends Dialect
     public function indexExistsSql(): string
     {
         return 'SELECT COUNT(*) FROM user_indexes WHERE index_name = UPPER(?)';
+    }
+
+    /** Oracle 新增列用括号包裹，不支持 COLUMN 关键字。 */
+    public function renderAddColumn(string $table, Column $column): array
+    {
+        return ['ALTER TABLE ' . $this->quoteIdentifier($table)
+            . ' ADD (' . $this->renderColumnDefinition($column) . ')'];
+    }
+
+    /** Oracle 修改列用括号包裹。 */
+    public function renderAlterColumn(string $table, string $column, ?Column $definition): array
+    {
+        if ($definition === null) {
+            return [];
+        }
+        return ['ALTER TABLE ' . $this->quoteIdentifier($table)
+            . ' MODIFY (' . $this->renderColumnDefinition($definition) . ')'];
     }
 }
