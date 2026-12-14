@@ -3,8 +3,23 @@
     "description": "hbatis —— PHP 通用 ORM：Schema 元数据、SQL 表达式语言、方言编译、声明式 ORM，支持 SQLite / MySQL / PostgreSQL / Oracle / SQL Server",
     "type": "library",
     "license": "MIT",
-    "keywords": ["orm", "database", "sql", "query-builder", "sqlite", "mysql", "postgresql"],
-    "homepage": "https://github.com/hbatis/hbatis",
+    "keywords": [
+        "orm",
+        "database",
+        "sql",
+        "query-builder",
+        "pdo",
+        "dialect",
+        "sqlite",
+        "mysql",
+        "postgresql",
+        "orm-mapper",
+        "connection-pool",
+        "read-write-split",
+        "sharding",
+        "migration"
+    ],
+    "homepage": "https://github.com/pengdeyou/hbatis",
     "authors": [
         {
             "name": "Dayu",
@@ -36,5 +51,9 @@
     },
     "config": {
         "sort-packages": true
+    },
+    "support": {
+        "issues": "https://github.com/pengdeyou/hbatis/issues",
+        "source": "https://github.com/pengdeyou/hbatis"
     }
 }
