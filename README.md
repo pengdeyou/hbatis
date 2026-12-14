@@ -23,6 +23,7 @@
 - [二级缓存](#二级缓存)
 - [读写分离](#读写分离)
 - [存储过程与函数](#存储过程与函数)
+- [水平分片](#水平分片)
 - [查询 API](#查询-api)
 - [数据库方言](#数据库方言)
 - [扩展：雪花 ID](#扩展雪花-id)
@@ -838,6 +839,47 @@ PostgreSQL / Oracle 对未定型参数按字符推断，函数重载时会「选
 
 ---
 
+## 水平分片
+
+把数据按分片键分散到多个独立数据库。对应 PyBatis 的 `ext.horizontal_shard`。
+
+```php
+$factory = SessionFactory::builder()
+    ->engine($metaEngine)                       // 元数据 / 非分片兜底
+    ->shards(['s0' => $engine0, 's1' => $engine1])   // 每个分片是一个独立数据库
+    ->shardColumn('user_id')                    // 分片键（数据库列名）
+    ->shardResolver(fn ($value, $ids) => $ids[$value % count($ids)])
+    ->build();
+
+$factory->create_all();          // 每个分片都会建表
+
+$session = $factory->open_session();
+$session->add($order);           // 按 user_id 落到对应分片
+$session->commit();
+
+$rows = $session->query(Order::class)->all();   // 跨分片查询并合并结果
+```
+
+**路由规则**
+
+| 操作 | 行为 |
+| --- | --- |
+| 写入（`add` / `commit`） | 按实体的分片键值路由；实体记住所属分片，更新 / 删除走同一分片 |
+| 按主键读（`get` / `find_by_key`） | 查询条件没有分片键时遍历所有分片，命中即返回 |
+| 列表读（`query()->all()`） | 条件里有分片键 → 只查该分片；没有 → 查全部分片并合并 |
+| 条件更新 / 删除 | 条件里有分片键 → 只作用于该分片；没有 → 作用于全部分片 |
+| 实体级批量（`bulk_save` / `bulk_remove`） | 按分片分组，同分片合成一条 SQL |
+| mapping 级批量（`bulk_insert` / `bulk_update`） | **必须先固定分片**：`forShard('s0')->bulk_insert(...)`，否则拒绝执行 |
+
+**限制**
+
+- 事务只在单个分片内有效，跨分片事务不支持。
+- 跨分片合并的结果**不保证全局顺序**（各分片各自排序）。
+- 分片间主键应全局唯一（推荐雪花 ID）；一级缓存键已按分片隔离，不会互相覆盖。
+- 固定分片用 `$session->forShard('s0')`，返回独立会话（不影响原会话）。
+
+---
+
 ## 查询 API
 
 ```php
@@ -974,7 +1016,7 @@ vendor/bin/phpunit                    # 全部
 vendor/bin/phpunit --filter CoreTest  # 单个测试类
 ```
 
-当前 **170 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
+当前 **182 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
 
 - `CoreTest` —— SQL 表达式语言：增删改查、条件组合、排序分页、聚合、JOIN、子查询、UNION、CTE、CASE、批量插入、UPSERT、事务回滚、反射
 - `CoreAdvancedTest` —— 窗口函数、PIVOT / UNPIVOT、递归 CTE、批量 CASE WHEN 更新、子查询内 UNION 保留
@@ -990,6 +1032,7 @@ vendor/bin/phpunit --filter CoreTest  # 单个测试类
 - `CacheTest` —— 二级缓存：跨会话命中、列表查询缓存、整表失效（ORM 写入 / 原生 SQL / 批量写入）、负缓存、事务隔离、租户隔离、实体类型隔离、LRU 淘汰、TTL 过期
 - `ReadWriteSplitTest` —— 读写分离：写走主库 / 读走从库、事务内读主库、写后保护窗口、从库不可用降级、方言不一致拒绝、从库只读保护、`refresh` 读主库
 - `ProcedureTest` —— 存储过程与函数：各方言 SQL 渲染、参数类型推断与显式指定、NULL 参数、SQLite 自定义函数实测、Session 调用、事件触发
+- `ShardingTest` —— 水平分片：写路由、跨分片查询合并、分片键命中单分片、主键跨分片查找、更新删除归属分片、条件更新跨分片、实体级批量分组、固定分片、mapping 级批量拦截
 
 集成测试连接可用环境变量覆盖：`HBATIS_IT_MYSQL_URL` / `HBATIS_IT_POSTGRES_URL` / `HBATIS_IT_SQLITE_URL`；**数据库不可用时自动跳过**，不影响构建。
 

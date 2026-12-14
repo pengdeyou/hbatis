@@ -195,22 +195,61 @@ class Session
     /** 立即把待处理变更写入数据库。 */
     public function flush(): void
     {
-        $connection = $this->connection();
         foreach (array_keys($this->inserts) as $objectId) {
             $entity = $this->inserts[$objectId];
-            $this->do_insert($connection, $entity);
+            $this->do_insert($this->connection_for($entity), $entity);
             unset($this->inserts[$objectId]);
         }
         foreach (array_keys($this->updates) as $objectId) {
             $entity = $this->updates[$objectId];
-            $this->do_update($connection, $entity);
+            $this->do_update($this->connection_for($entity), $entity);
             $this->snapshots[$objectId] = $this->snapshot($entity);
         }
         foreach (array_keys($this->deletes) as $objectId) {
             $entity = $this->deletes[$objectId];
-            $this->do_delete($connection, $entity);
+            $this->do_delete($this->connection_for($entity), $entity);
             unset($this->deletes[$objectId]);
         }
+    }
+
+    /**
+     * 选择实体的写入连接。
+     *
+     * <p>默认所有写入都走主库连接；分片会话会按实体的分片键路由到对应分片。</p>
+     */
+    public function connection_for(?object $entity = null): Connection
+    {
+        return $this->connection();
+    }
+
+    /**
+     * 重置会话的连接状态（克隆出独立会话时使用）。
+     */
+    protected function reset_connection_state(): void
+    {
+        $this->connection = null;
+        $this->readConnection = null;
+    }
+
+    /**
+     * 批量操作使用的连接。
+     *
+     * <p>分片会话下：带实体时按实体分片路由；不带实体（mapping 级批量）时
+     * 必须先固定分片，否则拒绝执行——避免数据写到错误的库。</p>
+     */
+    public function bulk_connection_for(?object $entity = null): Connection
+    {
+        return $this->connection_for($entity);
+    }
+
+    /**
+     * 批量写入时的分组键：同组实体必须落在同一个连接上。
+     *
+     * <p>默认不分组（同一连接）；分片会话按分片 ID 分组。</p>
+     */
+    public function bulk_group_key(object $entity): string
+    {
+        return '';
     }
 
     /** 提交事务。 */
@@ -295,7 +334,7 @@ class Session
         if ($tenant !== null) {
             $select->where($tenant);
         }
-        $result = $this->read_connection()->execute($select);
+        $result = $this->execute_read($select);
         $row = $result->first();
         if ($cache !== null && $cacheKey !== null) {
             $cache->set($table->name, $cacheKey, $row ?? []);
@@ -368,7 +407,7 @@ class Session
             }
         }
 
-        $row = $this->read_connection()->execute($select)->first();
+        $row = $this->execute_read($select)->first();
         if ($cache !== null && $cacheKey !== null) {
             $cache->set($table->name, $cacheKey, $row ?? []);
         }
@@ -682,7 +721,7 @@ class Session
             return;
         }
         $targetTable = $this->table_of($targetMeta);
-        $result = $this->read_connection()->execute(
+        $result = $this->execute_read(
             (new Select())->select_from($targetTable)
                 ->where($targetTable->c->{$targetPrimaryKey->column}->in(array_values(array_unique($ids))))
         );
@@ -730,7 +769,7 @@ class Session
         $select = (new Select())->select_from($targetTable)
             ->where($targetTable->c->{$foreignKeyColumn}->in(array_values(array_unique($ids))));
         $this->apply_order_by($select, $targetMeta, $relationship->orderBy);
-        $result = $this->read_connection()->execute($select);
+        $result = $this->execute_read($select);
         $groups = [];
         foreach ($result->all() as $row) {
             $target = $this->hydrate($targetMeta, $row);
@@ -784,7 +823,7 @@ class Session
             ->join($joinTable, $joinTable->c->{$relationship->inverseJoinColumns ?? ''}
                 ->eq($targetTable->c->{$targetPrimaryKey->column}))
             ->where($joinTable->c->{$relationship->joinColumns ?? ''}->in(array_values(array_unique($ids))));
-        $result = $this->read_connection()->execute($select);
+        $result = $this->execute_read($select);
         $groups = [];
         foreach ($result->all() as $row) {
             $ownerId = (string) $row['__fk__'];
@@ -886,7 +925,7 @@ class Session
         $select = (new Select())->select_from($targetTable)
             ->where($targetTable->c->{$foreignKeyColumn}->eq($ownerId));
         $this->apply_order_by($select, $targetMeta, $relationship->orderBy);
-        $result = $this->read_connection()->execute($select);
+        $result = $this->execute_read($select);
         $items = [];
         foreach ($result->all() as $row) {
             $items[] = $this->hydrate($targetMeta, $row);
@@ -920,7 +959,7 @@ class Session
             ->join($joinTable, $joinTable->c->{$relationship->inverseJoinColumns ?? ''}
                 ->eq($targetTable->c->{$targetPrimaryKey->column}))
             ->where($joinTable->c->{$relationship->joinColumns ?? ''}->eq($ownerId));
-        $result = $this->read_connection()->execute($select);
+        $result = $this->execute_read($select);
         $items = [];
         foreach ($result->all() as $row) {
             $items[] = $this->hydrate($targetMeta, $row);
@@ -1562,7 +1601,7 @@ class Session
                         if ($primaryKey !== null && isset($row[$primaryKey->column])) {
                             $id = $row[$primaryKey->column];
                             $subTable = $this->table_of($subMeta);
-                            $fullRow = $this->read_connection()->execute(
+                            $fullRow = $this->execute_read(
                                 $this->entity_select($subMeta)
                                     ->where($subTable->c->{$primaryKey->column}->eq($id))
                             )->first();
@@ -1700,12 +1739,40 @@ class Session
 
     private function identity_map_get(string $entityClass, mixed $id): ?object
     {
-        return $this->identityMap[$entityClass][$this->identity_key($id)] ?? null;
+        foreach ($this->identity_cache_keys($entityClass, $id) as $key) {
+            $cached = $this->identityMap[$entityClass][$key] ?? null;
+            if ($cached !== null) {
+                return $cached;
+            }
+        }
+        return null;
     }
 
     private function identity_map_put(string $entityClass, mixed $id, object $entity): void
     {
-        $this->identityMap[$entityClass][$this->identity_key($id)] = $entity;
+        $this->identityMap[$entityClass][$this->identity_cache_key($entityClass, $id, $entity)] = $entity;
+    }
+
+    /**
+     * 读一级缓存时的候选键。
+     *
+     * <p>默认只有一把键；分片会话跨分片查找时返回各分片的键。</p>
+     *
+     * @return string[]
+     */
+    protected function identity_cache_keys(string $entityClass, mixed $id): array
+    {
+        return [$this->identity_key($id)];
+    }
+
+    /**
+     * 写一级缓存时的键。
+     *
+     * <p>分片会话按实体所属分片生成不同的键，避免跨分片主键相同时互相覆盖。</p>
+     */
+    protected function identity_cache_key(string $entityClass, mixed $id, object $entity): string
+    {
+        return $this->identity_key($id);
     }
 
     /** 会话连接（懒创建）。 */

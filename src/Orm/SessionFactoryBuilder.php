@@ -16,6 +16,13 @@ final class SessionFactoryBuilder
     private ?Engine $engine = null;
     private ?MetadataRegistry $registry = null;
 
+    /** @var array<string, Engine> 分片 → 引擎 */
+    private array $shards = [];
+
+    private ?string $shardColumn = null;
+
+    private mixed $shardResolver = null;
+
     /** @var \Hbatis\Orm\Interceptor\SessionInterceptor[] */
     private array $interceptors = [];
 
@@ -40,6 +47,31 @@ final class SessionFactoryBuilder
         return $this;
     }
 
+    /**
+     * 配置水平分片：每个分片是一个独立数据库。
+     *
+     * @param array<string, Engine> $shards 分片 ID → 引擎
+     */
+    public function shards(array $shards): self
+    {
+        $this->shards = $shards;
+        return $this;
+    }
+
+    /** 分片键列名（数据库列名）。 */
+    public function shardColumn(string $column): self
+    {
+        $this->shardColumn = $column;
+        return $this;
+    }
+
+    /** 分片解析器：fn(mixed $value, string[] $shardIds): string。 */
+    public function shardResolver(callable $resolver): self
+    {
+        $this->shardResolver = $resolver;
+        return $this;
+    }
+
     public function build(): SessionFactory
     {
         if ($this->engine === null) {
@@ -48,7 +80,10 @@ final class SessionFactoryBuilder
         return new SessionFactory(
             $this->engine,
             $this->registry ?? Model::registry(),
-            $this->interceptors
+            $this->interceptors,
+            $this->shards,
+            $this->shardColumn,
+            $this->shardResolver
         );
     }
 }
