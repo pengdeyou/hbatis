@@ -548,18 +548,35 @@ class SqlCompiler
             $sql .= $this->compile_element($operand) . ' ';
         }
         foreach ($case->getWhens() as [$condition, $result]) {
-            $sql .= ($operand !== null ? 'WHEN ' : 'WHEN ') . $this->compile_element($condition)
-                . ' THEN ' . $this->compile_element($result) . ' ';
+            $sql .= 'WHEN ' . $this->compile_element($condition)
+                . ' THEN ' . $this->compile_case_value($result) . ' ';
         }
         $else = $case->getElseValue();
         if ($else !== null) {
-            $sql .= 'ELSE ' . $this->compile_element($else) . ' ';
+            $sql .= 'ELSE ' . $this->compile_case_value($else) . ' ';
         }
         $sql .= 'END';
         if ($case->getLabel() !== null) {
             $sql .= ' AS ' . $this->dialect->quoteIdentifier($case->getLabel());
         }
         return $sql;
+    }
+
+    /**
+     * CASE 分支的值。
+     *
+     * <p>PostgreSQL 把未定型参数一律推断为 text，{@code CASE ... THEN ? END} 写回整型列
+     * 会报类型不匹配；此时按参数的类型渲染成 {@code CAST(? AS INTEGER)}。</p>
+     */
+    private function compile_case_value(SqlElement $element): string
+    {
+        if ($this->dialect->requiresCastInCase()
+            && $element instanceof BindParameter
+            && $element->type !== null) {
+            return 'CAST(' . $this->compile_element($element)
+                . ' AS ' . $element->type->getSqlType($this->dialect) . ')';
+        }
+        return $this->compile_element($element);
     }
 
     /** 列类型（用于类型化绑定）。 */

@@ -382,6 +382,53 @@ class Session
         return new Query($this, $entityClass);
     }
 
+    /**
+     * 批量持久化门面。
+     *
+     * <p>提供 {@code bulk_insert} / {@code bulk_insert_with_ids} / {@code bulk_update}：
+     * 把多行合并成少量 SQL 执行，避免逐条往返。</p>
+     */
+    public function bulk(): BulkOperation
+    {
+        return new BulkOperation($this);
+    }
+
+    /**
+     * 批量插入（多值 INSERT）。
+     *
+     * @param class-string $entityClass 实体类
+     * @param array<int, array<string, mixed>> $rows 每行为「属性名 => 值」
+     * @return int 受影响行数
+     */
+    public function bulk_insert(string $entityClass, array $rows): int
+    {
+        return $this->bulk()->insert($entityClass, $rows);
+    }
+
+    /**
+     * 批量插入并回填自增主键。
+     *
+     * @param class-string $entityClass 实体类
+     * @param array<int, array<string, mixed>> $rows 每行为「属性名 => 值」
+     * @return array<int, mixed> 与入参同序的新生成主键
+     */
+    public function bulk_insert_with_ids(string $entityClass, array $rows): array
+    {
+        return $this->bulk()->insert_with_ids($entityClass, $rows);
+    }
+
+    /**
+     * 批量更新（按主键定位，合并为 CASE WHEN UPDATE）。
+     *
+     * @param class-string $entityClass 实体类
+     * @param array<int, array<string, mixed>> $rows 每行须含全部主键属性
+     * @return int 受影响行数
+     */
+    public function bulk_update(string $entityClass, array $rows): int
+    {
+        return $this->bulk()->update($entityClass, $rows);
+    }
+
     /** 执行原生语句。 */
     public function execute(SqlElement $statement): \Hbatis\Result
     {

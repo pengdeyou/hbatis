@@ -53,6 +53,8 @@ class Update implements SqlElement
     public function set_case(string $column, array $cases, mixed $default = null): self
     {
         $case = CaseExpression::of();
+        // 目标列的类型：PostgreSQL 等库需要据此渲染 CAST(? AS type)
+        $columnType = $this->table->findColumn($column)?->type;
         foreach ($cases as $item) {
             if (!is_array($item)) {
                 throw new \Hbatis\Orm\Exception\HbatisException('CASE WHEN 的每一项必须是 [条件, 值] 数组');
@@ -69,12 +71,12 @@ class Update implements SqlElement
             }
             $case = $case->when(
                 $condition,
-                $value instanceof SqlElement ? $value : BindParameter::of($value)
+                $value instanceof SqlElement ? $value : BindParameter::of($value, $columnType)
             );
         }
         if ($default !== null) {
             $case = $case->otherwise(
-                $default instanceof SqlElement ? $default : BindParameter::of($default)
+                $default instanceof SqlElement ? $default : BindParameter::of($default, $columnType)
             );
         }
         $this->sets[$column] = $case;

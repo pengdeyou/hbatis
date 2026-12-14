@@ -43,6 +43,29 @@ abstract class Dialect
         return false;
     }
 
+    /**
+     * 批量 INSERT 能否一次性取回所有新生成的自增主键。
+     *
+     * <p>依赖 {@code INSERT ... RETURNING}：PostgreSQL / SQLite / Oracle 支持；
+     * MySQL 不支持，只能取到首个自增值（需按行数推算）。</p>
+     */
+    public function supportsBulkReturning(): bool
+    {
+        return false;
+    }
+
+    /**
+     * CASE 分支的值是否需要显式类型转换。
+     *
+     * <p>PostgreSQL 对未定型参数一律按 text 推断，{@code CASE WHEN c = ? THEN ? END}
+     * 写回整型列会报「column is of type integer but expression is of type text」，
+     * 因此需要渲染成 {@code CAST(? AS INTEGER)}。</p>
+     */
+    public function requiresCastInCase(): bool
+    {
+        return false;
+    }
+
     /** 是否支持 UPDATE ... FROM（PG / SQLite）。 */
     public function supportsUpdateFrom(): bool
     {
@@ -89,6 +112,18 @@ abstract class Dialect
     public function renderTimestampType(): string
     {
         return 'TIMESTAMP';
+    }
+
+    /** 渲染 DATETIME（部分数据库无此类型，改用 TIMESTAMP）。 */
+    public function renderDateTimeType(): string
+    {
+        return 'DATETIME';
+    }
+
+    /** 渲染 DOUBLE（部分数据库需写作 DOUBLE PRECISION）。 */
+    public function renderDoubleType(): string
+    {
+        return 'DOUBLE';
     }
 
     /** 渲染数组列类型。 */

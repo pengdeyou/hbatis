@@ -29,6 +29,11 @@ class OracleDialect extends Dialect
         return true;
     }
 
+    public function supportsBulkReturning(): bool
+    {
+        return true;
+    }
+
     public function renderVarchar(int $length): string
     {
         return 'VARCHAR2(' . $length . ')';

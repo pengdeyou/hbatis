@@ -24,6 +24,11 @@ class SqliteDialect extends Dialect
         return true;
     }
 
+    public function supportsBulkReturning(): bool
+    {
+        return true;
+    }
+
     public function supportsUpsert(): bool
     {
         return true;

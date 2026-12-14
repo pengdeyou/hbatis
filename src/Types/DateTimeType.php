@@ -6,6 +6,7 @@ namespace Hbatis\Types;
 
 use DateTimeImmutable;
 use DateTimeInterface;
+use Hbatis\Dialect\Dialect;
 
 /** 日期时间（DATETIME / TIMESTAMP）。 */
 class DateTimeType extends AbstractType
@@ -18,6 +19,11 @@ class DateTimeType extends AbstractType
     public function getPhpType(): string
     {
         return 'string';
+    }
+
+    public function getSqlType(Dialect $dialect): string
+    {
+        return $dialect->renderDateTimeType();
     }
 
     public function convert(mixed $value): mixed

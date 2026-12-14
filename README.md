@@ -19,6 +19,7 @@
 - [ORM 高级能力（复合主键 / 乐观锁 / 逻辑删除 / 多租户 / 审计）](#orm-高级能力复合主键--乐观锁--逻辑删除--多租户--审计)
 - [继承映射（JOINED / SINGLE_TABLE）](#继承映射joined--single_table)
 - [Session 与生命周期](#session-与生命周期)
+- [批量持久化](#批量持久化)
 - [查询 API](#查询-api)
 - [数据库方言](#数据库方言)
 - [扩展：雪花 ID](#扩展雪花-id)
@@ -647,6 +648,45 @@ $session->close();
 
 ---
 
+## 批量持久化
+
+把多行合并成少量 SQL 执行，避免逐条往返。实测比逐条 `add()+commit()` 快 **89～494 倍**。
+
+```php
+// 批量插入：同列集合的行合并成一条多值 INSERT
+$session->bulk_insert(User::class, [
+    ['name' => '张三', 'email' => 'a@example.com'],
+    ['name' => '李四', 'email' => 'b@example.com'],
+]);
+
+// 批量插入并回填自增主键（与入参同序）
+$ids = $session->bulk_insert_with_ids(User::class, [
+    ['name' => '张三'],
+    ['name' => '李四'],
+]);
+
+// 批量更新：按主键定位，多行合并成一条 CASE WHEN UPDATE
+$session->bulk_update(User::class, [
+    ['id' => 1, 'name' => '王五'],
+    ['id' => 2, 'name' => '赵六'],
+]);
+```
+
+**行为说明**
+
+| 项 | 规则 |
+| --- | --- |
+| 分组 | 按「列集合」分组：列集合不同的行无法合并，会拆成多条 SQL |
+| 参数上限 | 单条语句最多 900 个绑定参数，超出自动拆批 |
+| 主键回填 | PostgreSQL / SQLite / Oracle 用 `RETURNING` 精确取回；MySQL 按自增顺序推算 |
+| 托管列 | 自动补齐租户列、版本初值、审计时间；`SINGLE_TABLE` 继承自动写鉴别器值 |
+| 逻辑删除 | 批量更新不会直接改写逻辑删除标记列 |
+| 复合主键 | `IN` 无法定位复合主键，批量更新自动退化为逐行执行 |
+
+> 批量操作**不进 Unit of Work**，直接写库；需要原子性请自行包事务。
+
+---
+
 ## 查询 API
 
 ```php
@@ -783,7 +823,7 @@ vendor/bin/phpunit                    # 全部
 vendor/bin/phpunit --filter CoreTest  # 单个测试类
 ```
 
-当前 **99 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
+当前 **120 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
 
 - `CoreTest` —— SQL 表达式语言：增删改查、条件组合、排序分页、聚合、JOIN、子查询、UNION、CTE、CASE、批量插入、UPSERT、事务回滚、反射
 - `CoreAdvancedTest` —— 窗口函数、PIVOT / UNPIVOT、递归 CTE、批量 CASE WHEN 更新、子查询内 UNION 保留
@@ -795,6 +835,7 @@ vendor/bin/phpunit --filter CoreTest  # 单个测试类
 - `SnowflakeTest` —— 雪花 ID：唯一性、单调性、跨 worker 隔离、时间戳回解、非法参数
 - `ConnectionPoolTest` —— 连接池：借出/归还复用、容量上限、借出超时、幂等关闭、事务回滚、损坏丢弃、最大生命周期回收、健康检查、内存 SQLite 共享单连接、统计
 - `EventTest` —— 事件系统：SQL 执行前/后钩子、SQL 改写、错误处理、事务事件、引擎/连接池事件、监听器移除与安全监听器
+- `BulkOperationTest` —— 批量持久化：多值 INSERT、列集合分组拆批、主键回填、CASE WHEN 批量更新、类型保持、租户/版本列托管
 
 集成测试连接可用环境变量覆盖：`HBATIS_IT_MYSQL_URL` / `HBATIS_IT_POSTGRES_URL` / `HBATIS_IT_SQLITE_URL`；**数据库不可用时自动跳过**，不影响构建。
 

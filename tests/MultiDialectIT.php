@@ -163,6 +163,127 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
         $session->close();
         $engine->dispose();
     }
+
+    #[DataProvider('targetProvider')]
+    public function testBulkOperations(string $id): void
+    {
+        $engine = $this->connect($id);
+        if ($engine === null) {
+            return;
+        }
+        $registry = new \Hbatis\Orm\MetadataRegistry();
+        $registry->register(ItBulkUser::class);
+        $factory = SessionFactory::builder()->engine($engine)->registry($registry)->build();
+
+        $metadata = new MetaData();
+        $metadata->add_table(new \Hbatis\Schema\Table(
+            'it_bulk_users',
+            $metadata,
+            SchemaColumn::make('id', new IntegerType(), ['primary_key' => true, 'autoincrement' => true]),
+            SchemaColumn::make('name', new StringType(50)),
+            SchemaColumn::make('balance', new NumericType(10, 2)),
+            SchemaColumn::make('age', new IntegerType()),
+        ));
+        $metadata->drop_all($engine);
+        $metadata->create_all($engine);
+
+        $session = $factory->open_session();
+
+        // 批量插入（多值 INSERT）
+        $affected = $session->bulk_insert(ItBulkUser::class, [
+            ['name' => '批量一', 'balance' => '10.20', 'age' => 20],
+            ['name' => '批量二', 'balance' => '20.30', 'age' => 30],
+            ['name' => '批量三', 'balance' => '30.40', 'age' => 40],
+        ]);
+        $this->assertSame(3, $affected);
+
+        // 批量插入并回填主键
+        $ids = $session->bulk_insert_with_ids(ItBulkUser::class, [
+            ['name' => '回填一', 'balance' => '1.00', 'age' => 1],
+            ['name' => '回填二', 'balance' => '2.00', 'age' => 2],
+        ]);
+        $this->assertCount(2, $ids);
+        $this->assertNotNull($ids[0]);
+        $this->assertNotNull($ids[1]);
+        $this->assertNotSame($ids[0], $ids[1]);
+
+        // 批量更新（CASE WHEN；PostgreSQL 需显式类型转换，此处覆盖整型与数值列）
+        $updated = $session->bulk_update(ItBulkUser::class, [
+            ['id' => $ids[0], 'name' => '改名一', 'age' => 111],
+            ['id' => $ids[1], 'name' => '改名二', 'age' => 222],
+        ]);
+        $this->assertSame(2, $updated);
+
+        $rows = $session->query(ItBulkUser::class)
+            ->filter_by(['name' => '改名一'])
+            ->all();
+        $this->assertCount(1, $rows);
+        $this->assertSame(111, $rows[0]->age);
+        $this->assertSame('改名一', $rows[0]->name);
+
+        $rows2 = $session->query(ItBulkUser::class)->filter_by(['name' => '改名二'])->all();
+        $this->assertSame(222, $rows2[0]->age);
+
+        // 原始插入的三行仍在
+        $this->assertCount(5, $session->query(ItBulkUser::class)->all());
+
+        $session->close();
+        $engine->dispose();
+    }
+
+    /**
+     * CASE WHEN 批量更新在真库上的行为。
+     *
+     * <p>PostgreSQL 对未定型参数按 text 推断，写回整型列需要显式 CAST。</p>
+     */
+    #[DataProvider('targetProvider')]
+    public function testSetCaseUpdate(string $id): void
+    {
+        $engine = $this->connect($id);
+        if ($engine === null) {
+            return;
+        }
+        $metadata = new MetaData();
+        $users = new \Hbatis\Schema\Table(
+            'it_case_users',
+            $metadata,
+            SchemaColumn::make('id', new IntegerType(), ['primary_key' => true, 'autoincrement' => true]),
+            SchemaColumn::make('name', new StringType(50)),
+            SchemaColumn::make('age', new IntegerType()),
+        );
+        $metadata->drop_all($engine);
+        $metadata->create_all($engine);
+
+        $engine->execute(insert($users)->values([
+            ['name' => '甲', 'age' => 20],
+            ['name' => '乙', 'age' => 40],
+        ]));
+
+        $update = (new \Hbatis\Sql\Update($users))
+            ->set_case('name', [
+                [$users->c->age->gt(30), '中年'],
+            ], '青年')
+            ->where($users->c->age->gt(0));
+
+        $this->assertSame(2, $engine->execute($update)->rowCount());
+
+        $rows = $engine->execute(select($users)->order_by($users->c->id->asc()))->all();
+        $this->assertSame('青年', $rows[0]['name']);
+        $this->assertSame('中年', $rows[1]['name']);
+
+        // CASE WHEN 写回整型列：PostgreSQL 需显式 CAST（未定型参数会被推断为 text）
+        $update2 = (new \Hbatis\Sql\Update($users))
+            ->set_case('age', [
+                [$users->c->name->eq('中年'), 99],
+            ], 1)
+            ->where($users->c->name->eq('中年'));
+        $this->assertSame(1, $engine->execute($update2)->rowCount());
+
+        $rows2 = $engine->execute(select($users)->where($users->c->name->eq('中年')))->all();
+        $this->assertSame(99, (int) $rows2[0]['age']);
+
+        $engine->dispose();
+    }
 }
 
 /** 集成测试实体。 */
@@ -179,4 +300,23 @@ class ItUser extends Model
 
     #[Column('balance', type: NumericType::class)]
     public ?string $balance = null;
+}
+
+/** 批量操作集成测试实体。 */
+#[Entity]
+#[Table('it_bulk_users')]
+class ItBulkUser extends Model
+{
+    #[Id]
+    #[Column('id', autoincrement: true)]
+    public ?int $id = null;
+
+    #[Column('name', length: 50)]
+    public string $name = '';
+
+    #[Column('balance', type: NumericType::class)]
+    public ?string $balance = null;
+
+    #[Column('age')]
+    public ?int $age = null;
 }

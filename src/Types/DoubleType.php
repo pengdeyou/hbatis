@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Hbatis\Types;
 
+use Hbatis\Dialect\Dialect;
+
 /** 双精度浮点（DOUBLE）。 */
 class DoubleType extends AbstractType
 {
@@ -15,6 +17,11 @@ class DoubleType extends AbstractType
     public function getPhpType(): string
     {
         return 'float';
+    }
+
+    public function getSqlType(Dialect $dialect): string
+    {
+        return $dialect->renderDoubleType();
     }
 
     public function convert(mixed $value): mixed

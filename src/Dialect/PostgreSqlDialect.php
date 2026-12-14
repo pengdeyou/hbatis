@@ -29,6 +29,17 @@ class PostgreSqlDialect extends Dialect
         return true;
     }
 
+    public function supportsBulkReturning(): bool
+    {
+        return true;
+    }
+
+    /** PostgreSQL 对未定型参数按 text 推断，CASE 分支需显式转换。 */
+    public function requiresCastInCase(): bool
+    {
+        return true;
+    }
+
     public function supportsUpsert(): bool
     {
         return true;
@@ -57,6 +68,18 @@ class PostgreSqlDialect extends Dialect
     public function renderBinaryType(): string
     {
         return 'BYTEA';
+    }
+
+    /** PostgreSQL 无 DATETIME 类型。 */
+    public function renderDateTimeType(): string
+    {
+        return 'TIMESTAMP';
+    }
+
+    /** PostgreSQL 的双精度浮点写作 DOUBLE PRECISION。 */
+    public function renderDoubleType(): string
+    {
+        return 'DOUBLE PRECISION';
     }
 
     public function renderArrayType(Type $element): string

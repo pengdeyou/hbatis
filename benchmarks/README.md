@@ -25,6 +25,8 @@ HBATIS_BENCH_ROWS=2000 php benchmarks/bench.php sqlite   # 自定义批量行数
 4. SELECT 列表（500 行）× 100 次
 5. SELECT 聚合 GROUP BY
 6. SELECT 窗口函数（ROW_NUMBER OVER PARTITION BY）
+7. ORM 逐条插入 × 1000（`add()` + `commit()` 逐条）
+8. ORM 批量插入 × 1000（`bulk_insert()` 一次多值 INSERT）
 
 每项先预热一次再计时，输出耗时与吞吐（rows/s）。
 
@@ -63,9 +65,18 @@ HBATIS_BENCH_ROWS=2000 php benchmarks/bench.php sqlite   # 自定义批量行数
 | SELECT 聚合 GROUP BY | 28 ms | — |
 | SELECT 窗口函数 | 26 ms | — |
 
+## ORM 批量插入 vs 逐条插入（1000 行，实测）
+
+| 数据库 | ORM 逐条插入 | ORM 批量插入 | 提升 |
+| --- | --- | --- | --- |
+| SQLite（内存） | 3,265 ms（306 rows/s） | 6.6 ms（151,501 rows/s） | **494 倍** |
+| MySQL 8.4 | 37,472 ms（27 rows/s） | 163 ms（6,137 rows/s） | **230 倍** |
+| PostgreSQL 16 | 32,128 ms（31 rows/s） | 360 ms（2,776 rows/s） | **89 倍** |
+
 ## 结论
 
-- **批量插入比逐条插入快 30～500 倍**（MySQL 3,990 vs 82；PG 18,736 vs 42；SQLite 53,257 vs 17,696）。写多行的场景应优先用 `values([...])` 多值形式或 ORM `persistAll()`。
+- **批量插入比逐条插入快 30～500 倍**（Core 层：MySQL 3,990 vs 82；PG 18,736 vs 42；SQLite 53,257 vs 17,696）。ORM 层用 `bulk_insert()` 提升更明显（89～494 倍），因为逐条 `add()+commit()` 每次都要走一遍完整持久化流程。
+- 写多行的场景应优先用 `values([...])` 多值形式（Core）或 ORM `bulk_insert()`。
 - MySQL/PG 的单行操作每条约 12ms / 24ms，是**容器网络往返 + 每次 execute 重新 prepare** 的综合开销，不代表数据库本身吞吐；生产中用连接池 + 预编译语句复用可显著改善。
 - 聚合与窗口函数这类单次重查询在三库都是毫秒级，方言实现没有明显短板。
 - 数据是某次本机跑分的快照，**受机器负载、容器网络、磁盘影响**，用于观察相对趋势而非绝对 SLA。

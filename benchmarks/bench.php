@@ -35,6 +35,23 @@ const URLS = [
     'postgres' => 'postgres://postgres:secret@127.0.0.1:55432/testdb',
 ];
 
+
+/** 基准用实体。 */
+#[\Hbatis\Orm\Attribute\Entity]
+#[\Hbatis\Orm\Attribute\Table('bench_orm_rows')]
+class BenchRow extends \Hbatis\Orm\Model
+{
+    #[\Hbatis\Orm\Attribute\Id]
+    #[\Hbatis\Orm\Attribute\Column('id', autoincrement: true)]
+    public ?int $id = null;
+
+    #[\Hbatis\Orm\Attribute\Column('name', length: 50)]
+    public ?string $name = null;
+
+    #[\Hbatis\Orm\Attribute\Column('qty')]
+    public ?int $qty = null;
+}
+
 /** 纳秒计时。 */
 function now(): float
 {
@@ -134,6 +151,41 @@ function run_bench(string $label, string $url, int $rows): void
         $engine->execute((new Select())
             ->select($table->c->dept, $table->c->id->row_number()->over($win)->label('rn'))
             ->select_from($table))->all();
+    });
+
+    // 7) ORM 逐条插入 vs 批量插入
+    $ormTable = new Table('bench_orm_rows', $meta,
+        Column::make('id', new IntegerType(), ['primary_key' => true, 'autoincrement' => true]),
+        Column::make('name', new StringType(50)),
+        Column::make('qty', new IntegerType()),
+    );
+    $meta->drop_all($engine);
+    $meta->create_all($engine);
+    $registry = new \Hbatis\Orm\MetadataRegistry();
+    $registry->register(BenchRow::class);
+    $factory = \Hbatis\Orm\SessionFactory::builder()->engine($engine)->registry($registry)->build();
+
+    $n = 1000;
+    $results[] = bench("ORM 逐条插入 × $n", $n, function () use ($factory, $n): void {
+        $session = $factory->open_session();
+        for ($i = 0; $i < $n; $i++) {
+            $row = new BenchRow();
+            $row->name = 'N' . $i;
+            $row->qty = $i;
+            $session->add($row);
+            $session->commit();
+        }
+        $session->close();
+    });
+
+    $results[] = bench("ORM 批量插入 × $n", $n, function () use ($factory, $n): void {
+        $session = $factory->open_session();
+        $rows = [];
+        for ($i = 0; $i < $n; $i++) {
+            $rows[] = ['name' => 'N' . $i, 'qty' => $i];
+        }
+        $session->bulk_insert(BenchRow::class, $rows);
+        $session->close();
     });
 
     // 输出表格
