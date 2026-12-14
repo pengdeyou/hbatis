@@ -185,7 +185,7 @@ class Query
         if ($tenant !== null) {
             $select->where($tenant);
         }
-        $result = $this->session->execute($select);
+        $result = $this->session->execute_read($select);
         $value = $result->scalar();
         return $value === null ? 0 : (int) $value;
     }

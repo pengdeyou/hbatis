@@ -19,6 +19,7 @@ use Hbatis\Sql\CompiledStatement;
 use Hbatis\Sql\Compiler\SqlCompiler;
 use Hbatis\Sql\Delete;
 use Hbatis\Sql\Insert;
+use Hbatis\Sql\Select;
 use Hbatis\Sql\SqlElement;
 use Hbatis\Sql\Update;
 
@@ -43,6 +44,18 @@ class Engine
     private array $options;
     private ?CacheInterface $cache = null;
 
+    /** @var ConnectionPool[] 从库连接池（读路由） */
+    private array $replicaPools = [];
+
+    /** 读路由轮询游标。 */
+    private int $replicaCursor = 0;
+
+    /** 最近一次写入的时间戳（保护窗口用）。 */
+    private float $lastWriteAt = 0.0;
+
+    /** 写后保护窗口（毫秒）：窗口内的读仍走主库。 */
+    private int $masterReadWindowMillis = 0;
+
     public function __construct(string $url, array $options = [])
     {
         $this->url = $url;
@@ -64,6 +77,11 @@ class Engine
             events: $this->events,
         );
         $this->cache = $this->resolve_cache($options['cache'] ?? null);
+        $this->masterReadWindowMillis = max(0, (int) ($options['master_read_window_ms'] ?? 0));
+        $this->replicaPools = $this->build_replica_pools(
+            $options['replica'] ?? null,
+            $options['dialect'] ?? null
+        );
     }
 
     /**
@@ -210,7 +228,7 @@ class Engine
         return $this->echo;
     }
 
-    /** 从连接池借出连接。 */
+    /** 从连接池借出连接（主库）。 */
     public function connect(): Connection
     {
         $connection = new Connection($this, $this->connectionPool->borrow());
@@ -218,6 +236,66 @@ class Engine
             $this->events->dispatch(Event::ENGINE_CONNECT, [$connection]);
         }
         return $connection;
+    }
+
+    /**
+     * 从连接池借出只读连接（从库）。
+     *
+     * <p>以下情况返回 null，调用方应回落到主库：</p>
+     * <ul>
+     *   <li>未配置从库</li>
+     *   <li>处于写后保护窗口内（刚写完立刻读，避免主从延迟读不到）</li>
+     *   <li>从库不可用（连接失败 / 池耗尽）</li>
+     * </ul>
+     */
+    public function connectReplica(): ?Connection
+    {
+        if ($this->replicaPools === []) {
+            return null;
+        }
+        if ($this->masterReadRequired()) {
+            return null;
+        }
+        $poolIndex = $this->replicaCursor % count($this->replicaPools);
+        $pool = $this->replicaPools[$poolIndex];
+        $this->replicaCursor++;
+        try {
+            $pdo = $pool->borrow();
+        } catch (\Throwable) {
+            // 从库不可用 → 降级到主库
+            return null;
+        }
+        $connection = new Connection($this, $pdo, true, $poolIndex);
+        if ($this->events->has(Event::ENGINE_CONNECT)) {
+            $this->events->dispatch(Event::ENGINE_CONNECT, [$connection]);
+        }
+        return $connection;
+    }
+
+    /** 是否配置了从库。 */
+    public function hasReplica(): bool
+    {
+        return $this->replicaPools !== [];
+    }
+
+    /**
+     * 写后保护窗口内必须读主库。
+     *
+     * <p>主从复制存在延迟，刚写完立刻从从库读可能读不到；开启
+     * {@code master_read_window_ms} 可在写入后的指定时间内强制走主库。</p>
+     */
+    public function masterReadRequired(): bool
+    {
+        if ($this->masterReadWindowMillis <= 0 || $this->lastWriteAt <= 0.0) {
+            return false;
+        }
+        return (microtime(true) - $this->lastWriteAt) * 1000.0 < $this->masterReadWindowMillis;
+    }
+
+    /** 记录一次写入（用于保护窗口判定）。 */
+    public function markWrite(): void
+    {
+        $this->lastWriteAt = microtime(true);
     }
 
     /** 归还连接到池（由 Connection::close() 调用）。 */
@@ -230,6 +308,24 @@ class Engine
     public function discardConnection(\PDO $pdo): void
     {
         $this->connectionPool->discard($pdo);
+    }
+
+    /** 归还从库连接到池。 */
+    public function releaseReplicaConnection(\PDO $pdo, int $poolIndex): void
+    {
+        if (!isset($this->replicaPools[$poolIndex])) {
+            return;
+        }
+        $this->replicaPools[$poolIndex]->release($pdo);
+    }
+
+    /** 丢弃损坏的从库连接。 */
+    public function discardReplicaConnection(\PDO $pdo, int $poolIndex): void
+    {
+        if (!isset($this->replicaPools[$poolIndex])) {
+            return;
+        }
+        $this->replicaPools[$poolIndex]->discard($pdo);
     }
 
     /** 连接池运行统计。 */
@@ -269,9 +365,23 @@ class Engine
         }
     }
 
-    /** 执行一条语句（自动提交）。 */
+    /**
+     * 执行一条语句（自动提交）。
+     *
+     * <p>读语句在配置了从库且不在写后保护窗口内时走从库，其余走主库。</p>
+     */
     public function execute(SqlElement $statement): Result
     {
+        if ($this->isReadStatement($statement)) {
+            $replica = $this->connectReplica();
+            if ($replica !== null) {
+                try {
+                    return $replica->execute($statement);
+                } finally {
+                    $replica->close();
+                }
+            }
+        }
         $connection = $this->connect();
         try {
             return $connection->execute($statement);
@@ -280,10 +390,20 @@ class Engine
         }
     }
 
+    /** 是否为读语句（只有查询可以走从库）。 */
+    public function isReadStatement(SqlElement $statement): bool
+    {
+        return $statement instanceof Select;
+    }
+
     /** 关闭连接池，释放所有连接。 */
     public function dispose(): void
     {
         $this->connectionPool->close();
+        foreach ($this->replicaPools as $pool) {
+            $pool->close();
+        }
+        $this->replicaPools = [];
     }
 
     // ---------- 内部 ----------
@@ -296,9 +416,10 @@ class Engine
     }
 
     /** 建立 PDO 连接。 */
-    private function create_pdo(): \PDO
+    private function create_pdo(?string $url = null): \PDO
     {
-        $parsed = $this->parse_url($this->url);
+        $url = $url ?? $this->url;
+        $parsed = $this->parse_url($url);
         $options = [
             \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
             \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC,
@@ -310,9 +431,48 @@ class Engine
         try {
             $pdo = new \PDO($parsed['dsn'], $parsed['username'], $parsed['password'], $options);
         } catch (\PDOException $e) {
-            throw HbatisException::databaseError('连接数据库失败：' . $this->url, $e);
+            throw HbatisException::databaseError('连接数据库失败：' . $url, $e);
         }
         return $pdo;
+    }
+
+    /**
+     * 构建从库连接池。
+     *
+     * <p>主从库必须同构（方言一致），否则读到的数据语义会错乱，这里直接拒绝启动。</p>
+     *
+     * @param mixed $config 从库 URL 或 URL 列表
+     */
+    private function build_replica_pools(mixed $config, ?string $dialect): array
+    {
+        if ($config === null || $config === false || $config === []) {
+            return [];
+        }
+        $urls = is_array($config) ? array_values($config) : [$config];
+        $pools = [];
+        foreach ($urls as $replicaUrl) {
+            if (!is_string($replicaUrl) || $replicaUrl === '') {
+                throw HbatisException::argumentError('replica 选项必须是数据库 URL 字符串或 URL 数组');
+            }
+            $replicaDialect = $this->resolve_dialect($replicaUrl, $dialect);
+            if (get_class($replicaDialect) !== get_class($this->dialect)) {
+                throw HbatisException::argumentError(
+                    '主从库方言必须一致，主库为 ' . get_class($this->dialect)
+                    . '，从库为 ' . get_class($replicaDialect));
+            }
+            $pools[] = new ConnectionPool(
+                factory: fn (): \PDO => $this->create_pdo($replicaUrl),
+                maxSize: max(1, (int) ($this->options['pool_size'] ?? 8)),
+                minIdle: max(0, (int) ($this->options['min_idle'] ?? 0)),
+                borrowTimeout: max(0.0, (float) ($this->options['borrow_timeout'] ?? 30.0)),
+                idleTimeout: max(0.0, (float) ($this->options['idle_timeout'] ?? 0.0)),
+                maxLifetime: max(0.0, (float) ($this->options['max_lifetime'] ?? 0.0)),
+                validateOnBorrow: (bool) ($this->options['validate_on_borrow'] ?? false),
+                sharedSingle: $this->isInMemorySqlite($replicaUrl),
+                events: $this->events,
+            );
+        }
+        return $pools;
     }
 
     /** 解析 URL → DSN 与账号。 */

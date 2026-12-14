@@ -8,7 +8,10 @@ use Hbatis\Event\Event;
 use Hbatis\Orm\Exception\HbatisException;
 use Hbatis\Sql\BindParameter;
 use Hbatis\Sql\CompiledStatement;
+use Hbatis\Sql\Delete;
+use Hbatis\Sql\Insert;
 use Hbatis\Sql\SqlElement;
+use Hbatis\Sql\Update;
 
 /**
  * 数据库连接。
@@ -24,6 +27,8 @@ class Connection
     public function __construct(
         private Engine $engine,
         private \PDO $pdo,
+        private bool $replica = false,
+        private ?int $poolIndex = null,
     ) {
     }
 
@@ -33,6 +38,12 @@ class Connection
         return $this->pdo;
     }
 
+    /** 是否为从库（只读）连接。 */
+    public function isReplica(): bool
+    {
+        return $this->replica;
+    }
+
     /**
      * 执行语句。
      *
@@ -40,10 +51,19 @@ class Connection
      */
     public function execute(SqlElement $statement): Result
     {
+        $isWrite = $statement instanceof Insert
+            || $statement instanceof Update
+            || $statement instanceof Delete;
+        if ($isWrite && $this->replica) {
+            throw HbatisException::invalidTransactionState('只读（从库）连接不能执行写操作');
+        }
         $compiled = $this->engine->getCompiler()->compile($statement);
         $result = $this->execute_compiled($compiled);
         // 写语句后整表失效二级缓存（所有写路径都经过这里）
         $this->engine->invalidateCacheForWrite($statement);
+        if ($isWrite) {
+            $this->engine->markWrite();
+        }
         return $result;
     }
 
@@ -187,7 +207,11 @@ class Connection
         if ($this->closed) {
             return;
         }
-        $this->engine->discardConnection($this->pdo);
+        if ($this->replica) {
+            $this->engine->discardReplicaConnection($this->pdo, $this->poolIndex ?? 0);
+        } else {
+            $this->engine->discardConnection($this->pdo);
+        }
         $this->inTransaction = false;
         $this->closed = true;
     }
@@ -203,6 +227,10 @@ class Connection
         }
         $this->inTransaction = false;
         $this->closed = true;
+        if ($this->replica) {
+            $this->engine->releaseReplicaConnection($this->pdo, $this->poolIndex ?? 0);
+            return;
+        }
         $this->engine->releaseConnection($this->pdo);
     }
 }

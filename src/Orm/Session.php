@@ -46,6 +46,7 @@ class Session
     private array $identityMap = [];
 
     private ?Connection $connection = null;
+    private ?Connection $readConnection = null;
     private bool $inTransaction = false;
     private bool $closed = false;
 
@@ -293,7 +294,7 @@ class Session
         if ($tenant !== null) {
             $select->where($tenant);
         }
-        $result = $this->connection()->execute($select);
+        $result = $this->read_connection()->execute($select);
         $row = $result->first();
         if ($cache !== null && $cacheKey !== null) {
             $cache->set($table->name, $cacheKey, $row ?? []);
@@ -366,7 +367,7 @@ class Session
             }
         }
 
-        $row = $this->connection()->execute($select)->first();
+        $row = $this->read_connection()->execute($select)->first();
         if ($cache !== null && $cacheKey !== null) {
             $cache->set($table->name, $cacheKey, $row ?? []);
         }
@@ -560,11 +561,11 @@ class Session
     {
         $cache = $this->cache_backend($metadata);
         if ($cache === null) {
-            return $this->execute($select);
+            return $this->execute_read($select);
         }
         $key = $this->list_cache_key($metadata, $select);
         if ($key === null) {
-            return $this->execute($select);
+            return $this->execute_read($select);
         }
         $namespace = $this->table_of($metadata)->name;
         $cached = $cache->get($namespace, $key);
@@ -572,7 +573,7 @@ class Session
             $columnNames = $cached === [] ? [] : array_keys($cached[0]);
             return new \Hbatis\Result($columnNames, $cached, count($cached));
         }
-        $result = $this->execute($select);
+        $result = $this->execute_read($select);
         $rows = $result->all();
         if (count($rows) <= self::CACHE_MAX_ROWS) {
             $cache->set($namespace, $key, $rows);
@@ -680,7 +681,7 @@ class Session
             return;
         }
         $targetTable = $this->table_of($targetMeta);
-        $result = $this->connection()->execute(
+        $result = $this->read_connection()->execute(
             (new Select())->select_from($targetTable)
                 ->where($targetTable->c->{$targetPrimaryKey->column}->in(array_values(array_unique($ids))))
         );
@@ -728,7 +729,7 @@ class Session
         $select = (new Select())->select_from($targetTable)
             ->where($targetTable->c->{$foreignKeyColumn}->in(array_values(array_unique($ids))));
         $this->apply_order_by($select, $targetMeta, $relationship->orderBy);
-        $result = $this->connection()->execute($select);
+        $result = $this->read_connection()->execute($select);
         $groups = [];
         foreach ($result->all() as $row) {
             $target = $this->hydrate($targetMeta, $row);
@@ -782,7 +783,7 @@ class Session
             ->join($joinTable, $joinTable->c->{$relationship->inverseJoinColumns ?? ''}
                 ->eq($targetTable->c->{$targetPrimaryKey->column}))
             ->where($joinTable->c->{$relationship->joinColumns ?? ''}->in(array_values(array_unique($ids))));
-        $result = $this->connection()->execute($select);
+        $result = $this->read_connection()->execute($select);
         $groups = [];
         foreach ($result->all() as $row) {
             $ownerId = (string) $row['__fk__'];
@@ -884,7 +885,7 @@ class Session
         $select = (new Select())->select_from($targetTable)
             ->where($targetTable->c->{$foreignKeyColumn}->eq($ownerId));
         $this->apply_order_by($select, $targetMeta, $relationship->orderBy);
-        $result = $this->connection()->execute($select);
+        $result = $this->read_connection()->execute($select);
         $items = [];
         foreach ($result->all() as $row) {
             $items[] = $this->hydrate($targetMeta, $row);
@@ -918,7 +919,7 @@ class Session
             ->join($joinTable, $joinTable->c->{$relationship->inverseJoinColumns ?? ''}
                 ->eq($targetTable->c->{$targetPrimaryKey->column}))
             ->where($joinTable->c->{$relationship->joinColumns ?? ''}->eq($ownerId));
-        $result = $this->connection()->execute($select);
+        $result = $this->read_connection()->execute($select);
         $items = [];
         foreach ($result->all() as $row) {
             $items[] = $this->hydrate($targetMeta, $row);
@@ -1560,7 +1561,7 @@ class Session
                         if ($primaryKey !== null && isset($row[$primaryKey->column])) {
                             $id = $row[$primaryKey->column];
                             $subTable = $this->table_of($subMeta);
-                            $fullRow = $this->connection()->execute(
+                            $fullRow = $this->read_connection()->execute(
                                 $this->entity_select($subMeta)
                                     ->where($subTable->c->{$primaryKey->column}->eq($id))
                             )->first();
@@ -1718,6 +1719,36 @@ class Session
         return $this->connection;
     }
 
+    /**
+     * 只读连接：事务外且配置了从库时走从库，否则回落主库。
+     *
+     * <p>事务内一律使用主库连接（事务只能落在主库上）。</p>
+     */
+    public function read_connection(): Connection
+    {
+        if ($this->closed) {
+            throw HbatisException::invalidTransactionState('会话已关闭');
+        }
+        if ($this->inTransaction) {
+            return $this->connection();
+        }
+        if ($this->readConnection === null) {
+            $replica = $this->engine->connectReplica();
+            if ($replica === null) {
+                // 无从库 / 保护窗口内 / 从库不可用 → 走主库
+                return $this->connection();
+            }
+            $this->readConnection = $replica;
+        }
+        return $this->readConnection;
+    }
+
+    /** 执行只读语句（走从库路由）。 */
+    public function execute_read(SqlElement $statement): \Hbatis\Result
+    {
+        return $this->read_connection()->execute($statement);
+    }
+
     /** 关闭会话。 */
     public function close(): void
     {
@@ -1728,5 +1759,7 @@ class Session
         $this->closed = true;
         $this->connection?->close();
         $this->connection = null;
+        $this->readConnection?->close();
+        $this->readConnection = null;
     }
 }

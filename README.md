@@ -21,6 +21,7 @@
 - [Session 与生命周期](#session-与生命周期)
 - [批量持久化](#批量持久化)
 - [二级缓存](#二级缓存)
+- [读写分离](#读写分离)
 - [查询 API](#查询-api)
 - [数据库方言](#数据库方言)
 - [扩展：雪花 ID](#扩展雪花-id)
@@ -742,6 +743,50 @@ final class RedisCache implements \Hbatis\Cache\CacheInterface
 
 ---
 
+## 读写分离
+
+配置从库后，写操作与事务走主库，事务外的读走从库。
+
+```php
+// 单从库
+$engine = new Engine('mysql://user:pass@master:3306/db', [
+    'replica' => 'mysql://user:pass@slave:3306/db',
+]);
+
+// 多从库（轮询）
+$engine = new Engine('mysql://user:pass@master:3306/db', [
+    'replica' => [
+        'mysql://user:pass@slave1:3306/db',
+        'mysql://user:pass@slave2:3306/db',
+    ],
+]);
+
+// 写后保护窗口：写入后 500ms 内的读强制走主库（避免主从延迟读不到刚写的数据）
+$engine = new Engine('mysql://user:pass@master:3306/db', [
+    'replica' => 'mysql://user:pass@slave:3306/db',
+    'master_read_window_ms' => 500,
+]);
+```
+
+**路由规则**
+
+| 操作 | 走向 |
+| --- | --- |
+| 写（`add` / `commit` / `update` / `delete` / 批量写入 / 原生 SQL） | 主库 |
+| 事务内的读 | 主库（事务只存在于主库） |
+| 事务外的读（`get` / `query` / 关系懒加载 / `count`） | 从库（按连接池轮询） |
+| `refresh()` | 主库（语义是重读最新已提交数据） |
+| 写后保护窗口内的读 | 主库 |
+
+**约束与降级**
+
+- 主从库**必须同构**（方言一致），否则启动即报错。
+- 从库不可用（连接失败 / 池耗尽）时**自动降级到主库**，不抛错。
+- 从库连接是只读的，执行写操作会抛异常。
+- 主从延迟是固有代价：刚写完立刻从从库读可能读不到，用 `master_read_window_ms` 缓解。
+
+---
+
 ## 查询 API
 
 ```php
@@ -878,7 +923,7 @@ vendor/bin/phpunit                    # 全部
 vendor/bin/phpunit --filter CoreTest  # 单个测试类
 ```
 
-当前 **145 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
+当前 **154 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
 
 - `CoreTest` —— SQL 表达式语言：增删改查、条件组合、排序分页、聚合、JOIN、子查询、UNION、CTE、CASE、批量插入、UPSERT、事务回滚、反射
 - `CoreAdvancedTest` —— 窗口函数、PIVOT / UNPIVOT、递归 CTE、批量 CASE WHEN 更新、子查询内 UNION 保留
@@ -892,6 +937,7 @@ vendor/bin/phpunit --filter CoreTest  # 单个测试类
 - `EventTest` —— 事件系统：SQL 执行前/后钩子、SQL 改写、错误处理、事务事件、引擎/连接池事件、监听器移除与安全监听器
 - `BulkOperationTest` —— 批量持久化：多值 INSERT、列集合分组拆批、主键回填、CASE WHEN 批量更新、类型保持、租户/版本列托管、实体级批量保存/删除
 - `CacheTest` —— 二级缓存：跨会话命中、列表查询缓存、整表失效（ORM 写入 / 原生 SQL / 批量写入）、负缓存、事务隔离、租户隔离、实体类型隔离、LRU 淘汰、TTL 过期
+- `ReadWriteSplitTest` —— 读写分离：写走主库 / 读走从库、事务内读主库、写后保护窗口、从库不可用降级、方言不一致拒绝、从库只读保护、`refresh` 读主库
 
 集成测试连接可用环境变量覆盖：`HBATIS_IT_MYSQL_URL` / `HBATIS_IT_POSTGRES_URL` / `HBATIS_IT_SQLITE_URL`；**数据库不可用时自动跳过**，不影响构建。
 
