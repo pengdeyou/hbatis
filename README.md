@@ -731,6 +731,23 @@ $engine->setCache(new ArrayCache(maxEntries: 2000, defaultTtl: 60));
 | 事务 | 事务内不读也不写缓存，避免未提交的中间状态外泄 |
 | 不缓存 | JOINED 继承（跨多表，失效边界复杂）；单次结果超过 1000 行 |
 
+**接 Redis（跨进程共享，FPM 部署必备）**
+
+```php
+use Hbatis\Cache\RedisCache;
+
+// 依赖 phpredis 扩展（ext-redis）
+$cache = RedisCache::fromUrl('redis://127.0.0.1:6379', prefix: 'hbatis', defaultTtl: 60);
+$engine->setCache($cache);
+
+// 也可构造参数方式
+$engine = new Engine('mysql://...', ['cache' => $cache]);
+```
+
+键规则 `{prefix}:{namespace}:{key}`；失效时按前缀用 SCAN 扫描删除（Redis 不支持按前缀批量删）。
+序列化走 `CacheSerializer` SPI：默认 `JsonSerializer`（可读、跨语言，DateTime 带类型标记还原），
+需要无损保存任意 PHP 值时换 `PhpSerializer`。
+
 外部缓存（Redis / Memcached）只需实现 `Hbatis\Cache\CacheInterface`：
 
 ```php
@@ -1017,7 +1034,7 @@ vendor/bin/phpunit                    # 全部
 vendor/bin/phpunit --filter CoreTest  # 单个测试类
 ```
 
-当前 **191 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
+当前 **202 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
 
 - `CoreTest` —— SQL 表达式语言：增删改查、条件组合、排序分页、聚合、JOIN、子查询、UNION、CTE、CASE、批量插入、UPSERT、事务回滚、反射
 - `CoreAdvancedTest` —— 窗口函数、PIVOT / UNPIVOT、递归 CTE、批量 CASE WHEN 更新、子查询内 UNION 保留
@@ -1035,6 +1052,7 @@ vendor/bin/phpunit --filter CoreTest  # 单个测试类
 - `ProcedureTest` —— 存储过程与函数：各方言 SQL 渲染、参数类型推断与显式指定、NULL 参数、SQLite 自定义函数实测、Session 调用、事件触发
 - `ShardingTest` —— 水平分片：写路由、跨分片查询合并、分片键命中单分片、主键跨分片查找、更新删除归属分片、条件更新跨分片、实体级批量分组、固定分片、mapping 级批量拦截
 - `DdlTest` —— DDL 幂等：重复建表不报错、缺失的表仍会补建、索引不重复创建、强制重建报错、删表幂等
+- `RedisCacheTest` —— Redis 二级缓存：读写删除、命名空间失效、TTL 过期、跨实例共享、跨 Engine 命中、统计、JSON / PHP 序列化往返（Redis 不可用时自动跳过）
 
 集成测试连接可用环境变量覆盖：`HBATIS_IT_MYSQL_URL` / `HBATIS_IT_POSTGRES_URL` / `HBATIS_IT_SQLITE_URL`；**数据库不可用时自动跳过**，不影响构建。
 
