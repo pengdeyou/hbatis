@@ -81,4 +81,40 @@ class OracleDialect extends Dialect
     {
         return 'DROP INDEX ' . $this->quoteIdentifier($indexName);
     }
+
+    /** Oracle 支持存储过程（PL/SQL 块调用）。 */
+    public function supportsProcedureCall(): bool
+    {
+        return true;
+    }
+
+    /** Oracle 未定型参数按字符处理，过程参数必须显式 CAST。 */
+    public function requiresCastInProcedureParams(): bool
+    {
+        return true;
+    }
+
+    /** Oracle 没有 INTEGER 类型，用 NUMBER。 */
+    public function renderIntegerType(): string
+    {
+        return 'NUMBER';
+    }
+
+    /** Oracle 存储过程用 PL/SQL 块调用。 */
+    public function renderProcedureCall(string $name, array $placeholders): string
+    {
+        return 'BEGIN ' . $this->quoteIdentifier($name) . '(' . implode(', ', $placeholders) . '); END;';
+    }
+
+    /** Oracle 标量函数需要 FROM dual。 */
+    public function renderFunctionCall(string $name, array $placeholders): string
+    {
+        return 'SELECT ' . $this->quoteIdentifier($name) . '(' . implode(', ', $placeholders) . ') FROM dual';
+    }
+
+    /** Oracle 表函数要用 TABLE() 包一层。 */
+    public function renderTableFunctionCall(string $name, array $placeholders): string
+    {
+        return 'SELECT * FROM TABLE(' . $this->quoteIdentifier($name) . '(' . implode(', ', $placeholders) . '))';
+    }
 }

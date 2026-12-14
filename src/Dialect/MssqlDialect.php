@@ -66,4 +66,22 @@ class MssqlDialect extends Dialect
         }
         return $sql;
     }
+
+    /** SQL Server 没有 INTEGER 类型，用 INT。 */
+    public function renderIntegerType(): string
+    {
+        return 'INT';
+    }
+
+    /** SQL Server 支持存储过程（{@code EXEC sp ?, ?}）。 */
+    public function supportsProcedureCall(): bool
+    {
+        return true;
+    }
+
+    /** SQL Server 的 EXEC 参数用逗号分隔。 */
+    public function renderProcedureCall(string $name, array $placeholders): string
+    {
+        return 'EXEC ' . $this->quoteIdentifier($name) . ' ' . implode(', ', $placeholders);
+    }
 }

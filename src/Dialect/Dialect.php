@@ -120,6 +120,12 @@ abstract class Dialect
         return 'DATETIME';
     }
 
+    /** 渲染 INTEGER（部分数据库需写作 INT / NUMBER）。 */
+    public function renderIntegerType(): string
+    {
+        return 'INTEGER';
+    }
+
     /** 渲染 DOUBLE（部分数据库需写作 DOUBLE PRECISION）。 */
     public function renderDoubleType(): string
     {
@@ -154,5 +160,57 @@ abstract class Dialect
     public function renderDropIndex(string $tableName, string $indexName): string
     {
         return 'DROP INDEX IF EXISTS ' . $this->quoteIdentifier($indexName);
+    }
+
+    // ---------- 存储过程 / 函数 ----------
+
+    /** 是否支持存储过程调用。 */
+    public function supportsProcedureCall(): bool
+    {
+        return false;
+    }
+
+    /**
+     * 过程参数是否需要显式 CAST。
+     *
+     * <p>严格类型的数据库（PostgreSQL / Oracle）按 text 推断未定型参数，
+     * 会导致「函数不存在（类型不匹配）」，必须写成 {@code CAST(? AS 类型)}。</p>
+     */
+    public function requiresCastInProcedureParams(): bool
+    {
+        return false;
+    }
+
+    /**
+     * 渲染存储过程调用。
+     *
+     * @param string $name 过程名
+     * @param string[] $placeholders 参数占位符（{@code ?} 或 {@code CAST(? AS INTEGER)}）
+     */
+    public function renderProcedureCall(string $name, array $placeholders): string
+    {
+        return 'CALL ' . $this->quoteIdentifier($name) . '(' . implode(', ', $placeholders) . ')';
+    }
+
+    /**
+     * 渲染标量函数调用。
+     *
+     * @param string $name 函数名
+     * @param string[] $placeholders 参数占位符
+     */
+    public function renderFunctionCall(string $name, array $placeholders): string
+    {
+        return 'SELECT ' . $this->quoteIdentifier($name) . '(' . implode(', ', $placeholders) . ')';
+    }
+
+    /**
+     * 渲染表函数调用（返回结果集）。
+     *
+     * @param string $name 函数名
+     * @param string[] $placeholders 参数占位符
+     */
+    public function renderTableFunctionCall(string $name, array $placeholders): string
+    {
+        return 'SELECT * FROM ' . $this->quoteIdentifier($name) . '(' . implode(', ', $placeholders) . ')';
     }
 }

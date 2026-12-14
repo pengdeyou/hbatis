@@ -20,12 +20,20 @@ use Hbatis\Sql\Insert;
 use Hbatis\Sql\JoinClause;
 use Hbatis\Sql\Literal;
 use Hbatis\Sql\OrderByElement;
+use Hbatis\Sql\ProcedureCall;
+use Hbatis\Sql\ProcedureParam;
 use Hbatis\Sql\Select;
 use Hbatis\Sql\SqlElement;
 use Hbatis\Sql\UnaryExpression;
 use Hbatis\Sql\Update;
 use Hbatis\Sql\ValueList;
 use Hbatis\Sql\Window;
+use Hbatis\Types\BooleanType;
+use Hbatis\Types\DateTimeType;
+use Hbatis\Types\DoubleType;
+use Hbatis\Types\IntegerType;
+use Hbatis\Types\TextType;
+use Hbatis\Types\Type;
 
 /**
  * SQL 编译器：把表达式树编译成方言相关的 SQL 文本 + 绑定参数。
@@ -62,6 +70,7 @@ class SqlCompiler
             $statement instanceof Insert => $this->compile_insert($statement),
             $statement instanceof Update => $this->compile_update($statement),
             $statement instanceof Delete => $this->compile_delete($statement),
+            $statement instanceof ProcedureCall => $this->compile_procedure_call($statement),
             default => throw new HbatisException('不支持的语句类型：' . $statement::class),
         };
     }
@@ -583,5 +592,62 @@ class SqlCompiler
     private function column_type(string $column): ?\Hbatis\Types\Type
     {
         return null;
+    }
+
+    // ---------- 存储过程 / 函数 ----------
+
+    /**
+     * 编译存储过程 / 函数调用。
+     *
+     * <p>参数类型默认按 PHP 值推断；严格类型的数据库（PostgreSQL / Oracle）
+     * 会渲染成 {@code CAST(? AS 类型)}，避免「函数不存在（类型不匹配）」。</p>
+     */
+    private function compile_procedure_call(ProcedureCall $call): string
+    {
+        $placeholders = [];
+        foreach ($call->params as $param) {
+            $type = $this->procedure_param_type($param);
+            $value = $param instanceof ProcedureParam ? $param->value : $param;
+            $this->params[] = new BindParameter($value, null);
+            $placeholders[] = $this->render_procedure_placeholder($type);
+        }
+        return match ($call->mode) {
+            ProcedureCall::PROCEDURE => $this->dialect->renderProcedureCall($call->name, $placeholders),
+            ProcedureCall::FUNCTION => $this->dialect->renderFunctionCall($call->name, $placeholders),
+            ProcedureCall::TABLE_FUNCTION => $this->dialect->renderTableFunctionCall($call->name, $placeholders),
+            default => throw HbatisException::argumentError('未知的存储过程调用形态：' . $call->mode),
+        };
+    }
+
+    /** 参数类型：显式指定优先，否则按 PHP 值推断。 */
+    private function procedure_param_type(mixed $param): ?Type
+    {
+        if ($param instanceof ProcedureParam) {
+            return $param->type ?? $this->infer_type($param->value);
+        }
+        return $this->infer_type($param);
+    }
+
+    /** 按 PHP 值推断域类型。 */
+    private function infer_type(mixed $value): ?Type
+    {
+        return match (true) {
+            $value === null => null,
+            is_bool($value) => new BooleanType(),
+            is_int($value) => new IntegerType(),
+            is_float($value) => new DoubleType(),
+            $value instanceof \DateTimeInterface => new DateTimeType(),
+            is_string($value) => new TextType(),
+            default => null,
+        };
+    }
+
+    /** 渲染参数占位符（严格类型数据库需要显式 CAST）。 */
+    private function render_procedure_placeholder(?Type $type): string
+    {
+        if ($type === null || !$this->dialect->requiresCastInProcedureParams()) {
+            return '?';
+        }
+        return 'CAST(? AS ' . $type->getSqlType($this->dialect) . ')';
     }
 }

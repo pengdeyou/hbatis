@@ -22,6 +22,7 @@
 - [批量持久化](#批量持久化)
 - [二级缓存](#二级缓存)
 - [读写分离](#读写分离)
+- [存储过程与函数](#存储过程与函数)
 - [查询 API](#查询-api)
 - [数据库方言](#数据库方言)
 - [扩展：雪花 ID](#扩展雪花-id)
@@ -787,6 +788,56 @@ $engine = new Engine('mysql://user:pass@master:3306/db', [
 
 ---
 
+## 存储过程与函数
+
+支持三种调用形态：存储过程、标量函数、表函数。
+
+```php
+use Hbatis\Sql\ProcedureParam;
+use Hbatis\Types\IntegerType;
+
+// 存储过程（走主库，可参与事务）
+$engine->callProcedure('add_order', [1, '张三']);
+
+// 标量函数：返回值
+$total = $engine->callFunction('calc_total', [1]);
+
+// 表函数：返回结果集
+$rows = $engine->callTableFunction('list_items', [1])->all();
+
+// Session 侧同款 API（复用会话连接，可参与当前事务）
+$session->callProcedure('add_order', [1, '张三']);
+```
+
+**参数类型**
+
+参数默认按 PHP 值推断（`int` → INTEGER、`float` → DOUBLE PRECISION、`string` → TEXT、`bool` → BOOLEAN、`DateTime` → TIMESTAMP）。数据库签名严格或存在重载时，用 `ProcedureParam` 显式指定：
+
+```php
+$engine->callFunction('calc', [new ProcedureParam(10, new IntegerType())]);
+```
+
+**方言差异**
+
+| 方言 | 存储过程 | 标量函数 | 表函数 | 参数 CAST |
+| --- | --- | --- | --- | --- |
+| MySQL | `CALL sp(?)` | `SELECT fn(?)` | 不支持 | 否 |
+| PostgreSQL | `CALL sp(?)` | `SELECT fn(?)` | `SELECT * FROM fn(?)` | **是** |
+| Oracle | `BEGIN sp(?); END;` | `SELECT fn(?) FROM dual` | `SELECT * FROM TABLE(fn(?))` | **是** |
+| SQL Server | `EXEC sp ?` | `SELECT fn(?)` | `SELECT fn(?)` | 否 |
+| SQLite | 不支持 | `SELECT fn(?)` | 不支持 | 否 |
+
+PostgreSQL / Oracle 对未定型参数按字符推断，函数重载时会「选错签名」，
+因此这两个库自动渲染成 `CAST(? AS 类型)`。
+
+**限制**
+
+- PDO 没有 `CallableStatement`，**无法读取 OUT / INOUT 参数**；存储过程的输出请用返回值或结果集表达。
+- 存储过程一律走主库（可能有副作用，绝不能落到从库）。
+- SQLite 没有存储过程，只有注册到 PDO 上的自定义函数。
+
+---
+
 ## 查询 API
 
 ```php
@@ -923,7 +974,7 @@ vendor/bin/phpunit                    # 全部
 vendor/bin/phpunit --filter CoreTest  # 单个测试类
 ```
 
-当前 **154 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
+当前 **170 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
 
 - `CoreTest` —— SQL 表达式语言：增删改查、条件组合、排序分页、聚合、JOIN、子查询、UNION、CTE、CASE、批量插入、UPSERT、事务回滚、反射
 - `CoreAdvancedTest` —— 窗口函数、PIVOT / UNPIVOT、递归 CTE、批量 CASE WHEN 更新、子查询内 UNION 保留
@@ -938,6 +989,7 @@ vendor/bin/phpunit --filter CoreTest  # 单个测试类
 - `BulkOperationTest` —— 批量持久化：多值 INSERT、列集合分组拆批、主键回填、CASE WHEN 批量更新、类型保持、租户/版本列托管、实体级批量保存/删除
 - `CacheTest` —— 二级缓存：跨会话命中、列表查询缓存、整表失效（ORM 写入 / 原生 SQL / 批量写入）、负缓存、事务隔离、租户隔离、实体类型隔离、LRU 淘汰、TTL 过期
 - `ReadWriteSplitTest` —— 读写分离：写走主库 / 读走从库、事务内读主库、写后保护窗口、从库不可用降级、方言不一致拒绝、从库只读保护、`refresh` 读主库
+- `ProcedureTest` —— 存储过程与函数：各方言 SQL 渲染、参数类型推断与显式指定、NULL 参数、SQLite 自定义函数实测、Session 调用、事件触发
 
 集成测试连接可用环境变量覆盖：`HBATIS_IT_MYSQL_URL` / `HBATIS_IT_POSTGRES_URL` / `HBATIS_IT_SQLITE_URL`；**数据库不可用时自动跳过**，不影响构建。
 

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Hbatis\Types;
 
+use Hbatis\Dialect\Dialect;
+
 /** 整数（INT）。 */
 class IntegerType extends AbstractType
 {
@@ -15,6 +17,11 @@ class IntegerType extends AbstractType
     public function getPhpType(): string
     {
         return 'int';
+    }
+
+    public function getSqlType(Dialect $dialect): string
+    {
+        return $dialect->renderIntegerType();
     }
 
     public function convert(mixed $value): mixed

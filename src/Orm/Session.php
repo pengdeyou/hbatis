@@ -15,6 +15,7 @@ use Hbatis\Schema\Column;
 use Hbatis\Schema\Table;
 use Hbatis\Sql\Delete;
 use Hbatis\Sql\Insert;
+use Hbatis\Sql\ProcedureCall;
 use Hbatis\Sql\Select;
 use Hbatis\Sql\SqlElement;
 use Hbatis\Sql\Update;
@@ -1741,6 +1742,33 @@ class Session
             $this->readConnection = $replica;
         }
         return $this->readConnection;
+    }
+
+    /**
+     * 调用存储过程（走主库连接，可参与当前事务）。
+     *
+     * <pre>{@code
+     * $session->callProcedure('add_order', [1, '张三']);
+     * }</pre>
+     *
+     * @param string $name 过程名
+     * @param array<int, mixed|\Hbatis\Sql\ProcedureParam> $params IN 参数
+     */
+    public function callProcedure(string $name, array $params = []): \Hbatis\Result
+    {
+        return $this->execute(new ProcedureCall($name, $params, ProcedureCall::PROCEDURE));
+    }
+
+    /** 调用标量函数并返回值（走主库连接）。 */
+    public function callFunction(string $name, array $params = []): mixed
+    {
+        return $this->execute(new ProcedureCall($name, params: $params, mode: ProcedureCall::FUNCTION))->scalar();
+    }
+
+    /** 调用表函数并返回结果集（走主库连接）。 */
+    public function callTableFunction(string $name, array $params = []): \Hbatis\Result
+    {
+        return $this->execute(new ProcedureCall($name, $params, ProcedureCall::TABLE_FUNCTION));
     }
 
     /** 执行只读语句（走从库路由）。 */

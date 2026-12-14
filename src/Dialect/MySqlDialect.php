@@ -54,4 +54,10 @@ class MySqlDialect extends Dialect
     {
         return 'JSON';
     }
+
+    /** MySQL 支持存储过程（{@code CALL sp(?)}）。 */
+    public function supportsProcedureCall(): bool
+    {
+        return true;
+    }
 }

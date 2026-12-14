@@ -358,7 +358,101 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
         $session->close();
         $engine->dispose();
     }
+    /**
+     * 存储过程 / 函数调用在真库上的行为。
+     *
+     * <p>MySQL 走 {@code CALL}，PostgreSQL 走 {@code CALL} 与 {@code SELECT * FROM fn(?)}；
+     * 参数在严格类型库上必须 CAST，否则函数签名匹配不到。</p>
+     */
+    #[DataProvider('targetProvider')]
+    public function testProcedureCall(string $id): void
+    {
+        $engine = $this->connect($id);
+        if ($engine === null) {
+            return;
+        }
+        if ($id === 'sqlite') {
+            $this->markTestSkipped('SQLite 不支持存储过程');
+        }
+
+        $metadata = new MetaData();
+        $metadata->add_table(new \Hbatis\Schema\Table(
+            'it_proc_items',
+            $metadata,
+            SchemaColumn::make('id', new IntegerType(), ['primary_key' => true, 'autoincrement' => true]),
+            SchemaColumn::make('name', new StringType(50)),
+        ));
+        $metadata->drop_all($engine);
+        $metadata->create_all($engine);
+
+        $connection = $engine->connect();
+        $pdo = $connection->pdo();
+        if ($id === 'mysql') {
+            $pdo->exec('DROP PROCEDURE IF EXISTS it_sp_add');
+            $pdo->exec('DROP FUNCTION IF EXISTS it_fn_calc');
+            $pdo->exec(
+                'CREATE PROCEDURE it_sp_add(IN p_a INT, IN p_b VARCHAR(50)) BEGIN '
+                . 'INSERT INTO it_proc_items (name) VALUES (p_b); SELECT p_a + 1 AS result; END'
+            );
+            $pdo->exec(
+                'CREATE FUNCTION it_fn_calc(p_a INT) RETURNS INT DETERMINISTIC READS SQL DATA RETURN p_a * 2'
+            );
+        } else {
+            $pdo->exec('DROP PROCEDURE IF EXISTS it_sp_add');
+            $pdo->exec('DROP FUNCTION IF EXISTS it_fn_calc(int)');
+            $pdo->exec('DROP FUNCTION IF EXISTS it_tf_list(int)');
+            $pdo->exec(
+                'CREATE PROCEDURE it_sp_add(p_a INT, p_b TEXT) AS $$ BEGIN '
+                . 'INSERT INTO it_proc_items (name) VALUES (p_b); END $$ LANGUAGE plpgsql'
+            );
+            $pdo->exec(
+                'CREATE FUNCTION it_fn_calc(p_a INT) RETURNS INT AS $$ SELECT p_a * 2 $$ LANGUAGE SQL'
+            );
+            // 重载版本：未定型参数会报「函数不唯一」，必须 CAST 才能确定签名
+            $pdo->exec('DROP FUNCTION IF EXISTS it_fn_calc(text)');
+            $pdo->exec(
+                'CREATE FUNCTION it_fn_calc(p_a TEXT) RETURNS INT AS $$ SELECT length(p_a) $$ LANGUAGE SQL'
+            );
+            $pdo->exec(
+                'CREATE FUNCTION it_tf_list(p_limit INT) RETURNS TABLE(id INT, name TEXT) AS $$ '
+                . 'SELECT id, name FROM it_proc_items ORDER BY id LIMIT p_limit $$ LANGUAGE SQL'
+            );
+        }
+        $connection->close();
+
+        // 标量函数（PostgreSQL 下存在 int / text 两个重载，靠 CAST 选定签名）
+        $value = $engine->callFunction('it_fn_calc', [21]);
+        $this->assertEquals(42, (int) $value);
+
+        // 存储过程（写入一行）
+        $result = $engine->callProcedure('it_sp_add', [1, '来自存储过程']);
+        if ($id === 'mysql') {
+            $this->assertGreaterThan(0, $result->rowCount());
+        }
+        $rows = $engine->execute(
+            (new \Hbatis\Sql\Select())->select_from(new \Hbatis\Schema\Table('it_proc_items'))
+        )->all();
+        $this->assertCount(1, $rows);
+        $this->assertSame('来自存储过程', $rows[0]['name']);
+
+        // 表函数（仅 PostgreSQL）
+        if ($id === 'postgres') {
+            $items = $engine->callTableFunction('it_tf_list', [10])->all();
+            $this->assertCount(1, $items);
+            $this->assertSame('来自存储过程', $items[0]['name']);
+
+            // 清理重载函数
+            $cleanup = $engine->connect();
+            $cleanup->pdo()->exec('DROP FUNCTION IF EXISTS it_fn_calc(int)');
+            $cleanup->pdo()->exec('DROP FUNCTION IF EXISTS it_fn_calc(text)');
+            $cleanup->close();
+        }
+
+        $engine->dispose();
+    }
+
 }
+
 
 /** 集成测试实体。 */
 #[Entity]

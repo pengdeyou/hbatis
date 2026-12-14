@@ -19,6 +19,7 @@ use Hbatis\Sql\CompiledStatement;
 use Hbatis\Sql\Compiler\SqlCompiler;
 use Hbatis\Sql\Delete;
 use Hbatis\Sql\Insert;
+use Hbatis\Sql\ProcedureCall;
 use Hbatis\Sql\Select;
 use Hbatis\Sql\SqlElement;
 use Hbatis\Sql\Update;
@@ -388,6 +389,47 @@ class Engine
         } finally {
             $connection->close();
         }
+    }
+
+    /**
+     * 调用存储过程。
+     *
+     * <p>走主库连接（存储过程可能有副作用，绝不能落到从库）。</p>
+     *
+     * <pre>{@code
+     * $engine->callProcedure('add_order', [1, '张三']);
+     * }</pre>
+     *
+     * @param string $name 过程名
+     * @param array<int, mixed|\Hbatis\Sql\ProcedureParam> $params IN 参数
+     */
+    public function callProcedure(string $name, array $params = []): Result
+    {
+        return $this->execute(new ProcedureCall($name, $params, ProcedureCall::PROCEDURE));
+    }
+
+    /**
+     * 调用标量函数并返回值。
+     *
+     * <pre>{@code
+     * $total = $engine->callFunction('calc_total', [1]);
+     * }</pre>
+     */
+    public function callFunction(string $name, array $params = []): mixed
+    {
+        return $this->execute(new ProcedureCall($name, $params, ProcedureCall::FUNCTION))->scalar();
+    }
+
+    /**
+     * 调用表函数并返回结果集。
+     *
+     * <pre>{@code
+     * $rows = $engine->callTableFunction('list_items', [1])->all();
+     * }</pre>
+     */
+    public function callTableFunction(string $name, array $params = []): Result
+    {
+        return $this->execute(new ProcedureCall($name, $params, ProcedureCall::TABLE_FUNCTION));
     }
 
     /** 是否为读语句（只有查询可以走从库）。 */

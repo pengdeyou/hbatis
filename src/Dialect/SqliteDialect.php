@@ -69,4 +69,10 @@ class SqliteDialect extends Dialect
     {
         return 'TEXT';
     }
+
+    /** SQLite 没有存储过程，只有自定义函数。 */
+    public function supportsProcedureCall(): bool
+    {
+        return false;
+    }
 }

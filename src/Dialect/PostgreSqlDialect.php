@@ -92,4 +92,16 @@ class PostgreSqlDialect extends Dialect
     {
         return str_contains($baseType, 'BIGINT') ? 'BIGSERIAL' : 'SERIAL';
     }
+
+    /** PostgreSQL 11+ 支持 {@code CALL proc(?)}。 */
+    public function supportsProcedureCall(): bool
+    {
+        return true;
+    }
+
+    /** PostgreSQL 未定型参数按 text 推断，过程参数必须显式 CAST。 */
+    public function requiresCastInProcedureParams(): bool
+    {
+        return true;
+    }
 }
