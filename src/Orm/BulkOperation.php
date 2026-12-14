@@ -200,7 +200,309 @@ final class BulkOperation
         return $affected;
     }
 
-    // ---------- 内部 ----------
+    // ---------- 实体级批量 ----------
+
+    /**
+     * 批量保存实体：有主键的走批量更新，无主键的走批量插入。
+     *
+     * <p>对应 PyBatis 的 {@code bulk_save_objects}。按（实体类, 是否更新）分组，
+     * 分组后再按「列集合」拆分成多条 SQL。</p>
+     *
+     * <pre>{@code
+     * $session->bulk_save([
+     *     new User(['name' => '张三']),   // 无主键 → 插入
+     *     $existing,                       // 有主键 → 更新
+     * ]);
+     * }</pre>
+     *
+     * @param object[] $entities 待保存的实体
+     * @return int 受影响行数
+     */
+    public function save(array $entities): int
+    {
+        if ($entities === []) {
+            return 0;
+        }
+        $inserts = [];
+        $updates = [];
+        foreach ($entities as $index => $entity) {
+            if (!is_object($entity)) {
+                throw HbatisException::argumentError(
+                    '批量保存的每一项必须是实体对象，第 ' . $index . ' 项不是');
+            }
+            $metadata = $this->session->getRegistry()->metadata_for($entity::class);
+            if ($this->has_primary_key($metadata, $entity)) {
+                $updates[] = $entity;
+            } else {
+                $inserts[] = $entity;
+            }
+        }
+
+        $affected = 0;
+        if ($inserts !== []) {
+            $affected += $this->save_entities($inserts, false);
+        }
+        if ($updates !== []) {
+            $affected += $this->save_entities($updates, true);
+        }
+        return $affected;
+    }
+
+    /**
+     * 批量删除实体。
+     *
+     * <p>启用逻辑删除时改为批量置位标记列；复合主键与 JOINED 继承退化为逐条处理。</p>
+     *
+     * @param object[] $entities 待删除的实体（须含主键值）
+     * @return int 受影响行数
+     */
+    public function remove(array $entities): int
+    {
+        if ($entities === []) {
+            return 0;
+        }
+        $affected = 0;
+        foreach ($this->group_entities($entities) as [$metadata, $group]) {
+            $affected += $this->remove_group($metadata, $group);
+        }
+        return $affected;
+    }
+
+    /**
+     * 批量保存并返回各实体的主键值（与入参同序）。
+     *
+     * @param object[] $entities 待保存的实体
+     * @return array<int, mixed> 主键值列表
+     */
+    public function save_and_get_ids(array $entities): array
+    {
+        $this->save($entities);
+        $ids = [];
+        foreach ($entities as $entity) {
+            $metadata = $this->session->getRegistry()->metadata_for($entity::class);
+            $primaryKey = $metadata->getSinglePrimaryKey();
+            $ids[] = $primaryKey === null
+                ? null
+                : $this->session->property_value($entity, $primaryKey->property);
+        }
+        return $ids;
+    }
+
+    // ---------- 内部：实体级 ----------
+
+    /**
+     * 批量保存一组实体（同一实体类）。
+     *
+     * @param object[] $entities
+     * @param bool $isUpdate true=更新（按主键定位），false=插入
+     */
+    private function save_entities(array $entities, bool $isUpdate): int
+    {
+        $affected = 0;
+        foreach ($this->group_entities($entities) as [$metadata, $group]) {
+            $affected += $isUpdate
+                ? $this->update_entities($metadata, $group)
+                : $this->insert_entities($metadata, $group);
+        }
+        return $affected;
+    }
+
+    /**
+     * 按实体类分组（保持入参顺序）。
+     *
+     * @param object[] $entities
+     * @return array<int, array{0: EntityMetadata, 1: object[]}>
+     */
+    private function group_entities(array $entities): array
+    {
+        $groups = [];
+        foreach ($entities as $entity) {
+            $metadata = $this->session->getRegistry()->metadata_for($entity::class);
+            $key = $metadata->entityClass;
+            if (!isset($groups[$key])) {
+                $groups[$key] = [$metadata, []];
+            }
+            $groups[$key][1][] = $entity;
+        }
+        return array_values($groups);
+    }
+
+    /**
+     * 批量插入一组实体。
+     *
+     * @param object[] $entities
+     */
+    private function insert_entities(EntityMetadata $metadata, array $entities): int
+    {
+        $table = $this->session->table_of($metadata);
+        $primaryKey = $metadata->getSinglePrimaryKey();
+
+        // 拆成「数据库生成主键」与「显式主键」两组（列集合不同，无法合并）
+        $generated = [];
+        $explicit = [];
+        foreach ($entities as $entity) {
+            $values = $this->session->prepare_entity_insert($entity, $metadata);
+            if ($primaryKey !== null
+                && $primaryKey->autoincrement
+                && !array_key_exists($primaryKey->column, $values)) {
+                $generated[] = [$entity, $values];
+            } else {
+                $explicit[] = [$entity, $values];
+            }
+        }
+
+        $affected = 0;
+        // 主键由数据库生成的一组：批量插入后回填主键
+        if ($generated !== []) {
+            foreach (array_chunk($generated, $this->chunk_size(count($generated[0][1] ?? []))) as $chunk) {
+                $result = $this->execute_insert(
+                    $table,
+                    array_column($chunk, 1),
+                    $primaryKey
+                );
+                $affected += $result->rowCount();
+                $ids = $this->read_generated_ids($result, $primaryKey->column, count($chunk));
+                foreach ($chunk as $offset => [$entity, $_]) {
+                    if (isset($ids[$offset])) {
+                        $this->session->set_property_value($entity, $primaryKey->property, $ids[$offset]);
+                    }
+                    $this->session->register_persisted($entity, $metadata);
+                }
+            }
+        }
+        // 显式主键的一组：直接批量插入
+        foreach (array_chunk($explicit, $this->chunk_size(count($explicit[0][1] ?? []))) as $chunk) {
+            $result = $this->execute_insert($table, array_column($chunk, 1));
+            $affected += $result->rowCount();
+            foreach ($chunk as [$entity, $_]) {
+                $this->session->register_persisted($entity, $metadata);
+            }
+        }
+        return $affected;
+    }
+
+    /**
+     * 批量更新一组实体（按主键定位）。
+     *
+     * @param object[] $entities
+     */
+    private function update_entities(EntityMetadata $metadata, array $entities): int
+    {
+        $primaryKeys = $metadata->getPrimaryKeyColumns();
+        if ($primaryKeys === []) {
+            throw HbatisException::mappingError('实体没有主键，无法批量更新：' . $metadata->entityClass);
+        }
+
+        $rows = [];
+        foreach ($entities as $entity) {
+            $values = [];
+            foreach ($metadata->columns as $column) {
+                if ($column->primaryKey) {
+                    continue;
+                }
+                if ($this->session->is_managed_column($metadata, $column)) {
+                    continue;
+                }
+                $value = $this->session->property_value($entity, $column->property);
+                $values[$column->column] = $value === null ? null : $column->type->convert($value);
+            }
+            $row = [];
+            foreach ($primaryKeys as $primaryKey) {
+                $value = $this->session->property_value($entity, $primaryKey->property);
+                $row[$primaryKey->column] = $value === null ? null : $primaryKey->type->convert($value);
+            }
+            $row += $values;
+            $rows[] = $row;
+        }
+        return $this->update($metadata->entityClass, $rows);
+    }
+
+    /**
+     * 批量删除一组实体。
+     *
+     * @param object[] $entities
+     */
+    private function remove_group(EntityMetadata $metadata, array $entities): int
+    {
+        $primaryKeys = $metadata->getPrimaryKeyColumns();
+        if ($primaryKeys === []) {
+            throw HbatisException::mappingError('实体没有主键，无法批量删除：' . $metadata->entityClass);
+        }
+        foreach ($entities as $entity) {
+            foreach ($primaryKeys as $primaryKey) {
+                if ($this->session->property_value($entity, $primaryKey->property) === null) {
+                    throw HbatisException::mappingError(
+                        '实体没有主键值，拒绝执行删除：' . $metadata->entityClass);
+                }
+            }
+        }
+
+        // 复合主键 / JOINED 继承：IN 条件无法表达，逐条处理
+        if (count($primaryKeys) > 1 || $metadata->isJoined()) {
+            $affected = 0;
+            foreach ($entities as $entity) {
+                $this->session->delete($entity);
+                $affected++;
+            }
+            $this->session->flush();
+            return $affected;
+        }
+
+        $table = $this->session->table_of($metadata);
+        $primaryKey = $primaryKeys[0];
+        $ids = [];
+        foreach ($entities as $entity) {
+            $ids[] = $this->session->property_value($entity, $primaryKey->property);
+        }
+
+        if ($metadata->softDeleteColumn !== null) {
+            $update = new Update($table);
+            $update->set(
+                $metadata->softDeleteColumn->column,
+                $metadata->softDeleteColumn->type->convert($metadata->softDeleteValue)
+            );
+            $update->where($table->c->{$primaryKey->column}->in($ids));
+            $tenant = $this->session->tenant_condition($metadata, $table);
+            if ($tenant !== null) {
+                $update->where($tenant);
+            }
+            $affected = $this->session->connection()->execute($update)->rowCount();
+            foreach ($entities as $entity) {
+                $this->session->set_property_value(
+                    $entity,
+                    $metadata->softDeleteColumn->property,
+                    $metadata->softDeleteColumn->type->fetch($metadata->softDeleteValue)
+                );
+            }
+            return $affected;
+        }
+
+        $delete = new \Hbatis\Sql\Delete($table);
+        $delete->where($table->c->{$primaryKey->column}->in($ids));
+        $tenant = $this->session->tenant_condition($metadata, $table);
+        if ($tenant !== null) {
+            $delete->where($tenant);
+        }
+        return $this->session->connection()->execute($delete)->rowCount();
+    }
+
+    /**
+     * 实体是否已带主键值。
+     */
+    private function has_primary_key(EntityMetadata $metadata, object $entity): bool
+    {
+        if ($metadata->primaryKeys === []) {
+            return false;
+        }
+        foreach ($metadata->primaryKeys as $property) {
+            if ($this->session->property_value($entity, $property) === null) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // ---------- 内部：映射级 ----------
 
     /**
      * 解析插入值：属性名 → 数据库列名，并补齐托管列（租户 / 版本 / 审计 / 鉴别器）。

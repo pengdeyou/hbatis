@@ -347,4 +347,132 @@ class BulkOperationTest extends TestCase
         $this->assertCount(400, $session->query(BulkItem::class)->all());
         $session->close();
     }
+
+    // ---------- 实体级批量 ----------
+
+    public function testBulkSaveInsertsEntitiesWithoutPrimaryKey(): void
+    {
+        $session = $this->factory->open_session();
+        $a = new BulkItem();
+        $a->name = '甲';
+        $a->qty = 1;
+        $a->price = 1.5;
+        $b = new BulkItem();
+        $b->name = '乙';
+        $b->qty = 2;
+        $b->price = 2.5;
+
+        $affected = $session->bulk_save([$a, $b]);
+        $this->assertSame(2, $affected);
+        $this->assertNotNull($a->id, '自增主键应回填到实体');
+        $this->assertNotNull($b->id);
+        $this->assertNotSame($a->id, $b->id);
+
+        $rows = $session->query(BulkItem::class)->order_by('id')->all();
+        $this->assertCount(2, $rows);
+        $this->assertSame('甲', $rows[0]->name);
+        $this->assertSame(1.5, (float) $rows[0]->price);
+        $session->close();
+    }
+
+    public function testBulkSaveUpdatesEntitiesWithPrimaryKey(): void
+    {
+        $session = $this->factory->open_session();
+        $a = new BulkItem();
+        $a->name = '原名';
+        $a->qty = 1;
+        $a->price = 1.0;
+        $session->bulk_save([$a]);
+
+        $a->name = '新名';
+        $b = new BulkItem();
+        $b->name = '另一个';
+        $b->qty = 2;
+        $b->price = 2.0;
+
+        $affected = $session->bulk_save([$a, $b]);
+        $this->assertSame(2, $affected, '一个更新、一个插入');
+
+        $rows = $session->query(BulkItem::class)->order_by('id')->all();
+        $this->assertCount(2, $rows);
+        $this->assertSame('新名', $rows[0]->name, '有主键的实体应被更新');
+        $this->assertSame('另一个', $rows[1]->name);
+        $session->close();
+    }
+
+    public function testBulkSaveAndGetIdsReturnsIdsInOrder(): void
+    {
+        $session = $this->factory->open_session();
+        $a = new BulkItem();
+        $a->name = '一';
+        $b = new BulkItem();
+        $b->name = '二';
+        $ids = $session->bulk_save_and_get_ids([$a, $b]);
+        $this->assertCount(2, $ids);
+        $this->assertSame($a->id, $ids[0]);
+        $this->assertSame($b->id, $ids[1]);
+        $session->close();
+    }
+
+    public function testBulkSaveUsesSingleStatementPerColumnSet(): void
+    {
+        $session = $this->factory->open_session();
+        $entities = [];
+        for ($i = 0; $i < 3; $i++) {
+            $e = new BulkItem();
+            $e->name = 'n' . $i;
+            $e->qty = $i;
+            $e->price = 1.0;
+            $entities[] = $e;
+        }
+        $executed = [];
+        $engine = $this->engine;
+        $engine->on(\Hbatis\Event\Event::BEFORE_CURSOR_EXECUTE, function ($conn, $stmt) use (&$executed): void {
+            $executed[] = $stmt->sql;
+        });
+        $session->bulk_save($entities);
+        $this->assertCount(1, $executed, '同类型实体应合并为一条 SQL');
+        $session->close();
+    }
+
+    public function testBulkRemoveDeletesEntities(): void
+    {
+        $session = $this->factory->open_session();
+        $entities = [];
+        for ($i = 0; $i < 3; $i++) {
+            $e = new BulkItem();
+            $e->name = 'n' . $i;
+            $e->qty = $i;
+            $e->price = 1.0;
+            $entities[] = $e;
+        }
+        $session->bulk_save($entities);
+        $this->assertCount(3, $session->query(BulkItem::class)->all());
+
+        $removed = $session->bulk_remove([$entities[0], $entities[2]]);
+        $this->assertSame(2, $removed);
+        $remaining = $session->query(BulkItem::class)->all();
+        $this->assertCount(1, $remaining);
+        $this->assertSame($entities[1]->id, $remaining[0]->id);
+        $session->close();
+    }
+
+    public function testBulkRemoveRejectsEntityWithoutPrimaryKey(): void
+    {
+        $session = $this->factory->open_session();
+        $e = new BulkItem();
+        $e->name = '无主键';
+        $this->expectException(HbatisException::class);
+        $this->expectExceptionMessage('没有主键值');
+        $session->bulk_remove([$e]);
+    }
+
+    public function testBulkSaveEmptyInputIsNoop(): void
+    {
+        $session = $this->factory->open_session();
+        $this->assertSame(0, $session->bulk_save([]));
+        $this->assertSame(0, $session->bulk_remove([]));
+        $this->assertSame([], $session->bulk_save_and_get_ids([]));
+        $session->close();
+    }
 }

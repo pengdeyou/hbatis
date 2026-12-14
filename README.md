@@ -672,6 +672,19 @@ $session->bulk_update(User::class, [
 ]);
 ```
 
+**实体级批量**（直接操作 ORM 实体，自动补齐托管列并回填主键）：
+
+```php
+// 批量保存：有主键的走批量更新，无主键的走批量插入
+$session->bulk_save([$existing, new User(['name' => '张三'])]);
+
+// 批量保存并返回各实体主键（与入参同序）
+$ids = $session->bulk_save_and_get_ids([$a, $b]);
+
+// 批量删除
+$session->bulk_remove([$a, $b]);
+```
+
 **行为说明**
 
 | 项 | 规则 |
@@ -682,6 +695,7 @@ $session->bulk_update(User::class, [
 | 托管列 | 自动补齐租户列、版本初值、审计时间；`SINGLE_TABLE` 继承自动写鉴别器值 |
 | 逻辑删除 | 批量更新不会直接改写逻辑删除标记列 |
 | 复合主键 | `IN` 无法定位复合主键，批量更新自动退化为逐行执行 |
+| 实体级删除 | 复合主键 / JOINED 继承退化为逐条；启用逻辑删除时改为批量置位标记列 |
 
 > 批量操作**不进 Unit of Work**，直接写库；需要原子性请自行包事务。
 
@@ -823,7 +837,7 @@ vendor/bin/phpunit                    # 全部
 vendor/bin/phpunit --filter CoreTest  # 单个测试类
 ```
 
-当前 **120 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
+当前 **130 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
 
 - `CoreTest` —— SQL 表达式语言：增删改查、条件组合、排序分页、聚合、JOIN、子查询、UNION、CTE、CASE、批量插入、UPSERT、事务回滚、反射
 - `CoreAdvancedTest` —— 窗口函数、PIVOT / UNPIVOT、递归 CTE、批量 CASE WHEN 更新、子查询内 UNION 保留
@@ -835,7 +849,7 @@ vendor/bin/phpunit --filter CoreTest  # 单个测试类
 - `SnowflakeTest` —— 雪花 ID：唯一性、单调性、跨 worker 隔离、时间戳回解、非法参数
 - `ConnectionPoolTest` —— 连接池：借出/归还复用、容量上限、借出超时、幂等关闭、事务回滚、损坏丢弃、最大生命周期回收、健康检查、内存 SQLite 共享单连接、统计
 - `EventTest` —— 事件系统：SQL 执行前/后钩子、SQL 改写、错误处理、事务事件、引擎/连接池事件、监听器移除与安全监听器
-- `BulkOperationTest` —— 批量持久化：多值 INSERT、列集合分组拆批、主键回填、CASE WHEN 批量更新、类型保持、租户/版本列托管
+- `BulkOperationTest` —— 批量持久化：多值 INSERT、列集合分组拆批、主键回填、CASE WHEN 批量更新、类型保持、租户/版本列托管、实体级批量保存/删除
 
 集成测试连接可用环境变量覆盖：`HBATIS_IT_MYSQL_URL` / `HBATIS_IT_POSTGRES_URL` / `HBATIS_IT_SQLITE_URL`；**数据库不可用时自动跳过**，不影响构建。
 

@@ -284,6 +284,80 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
 
         $engine->dispose();
     }
+
+    /**
+     * 实体级批量操作在真库上的行为。
+     *
+     * <p>重点覆盖主键回填：PostgreSQL / SQLite 走 RETURNING，MySQL 需按自增顺序推算。</p>
+     */
+    #[DataProvider('targetProvider')]
+    public function testBulkEntityOperations(string $id): void
+    {
+        $engine = $this->connect($id);
+        if ($engine === null) {
+            return;
+        }
+        $registry = new \Hbatis\Orm\MetadataRegistry();
+        $registry->register(ItBulkEntity::class);
+        $factory = SessionFactory::builder()->engine($engine)->registry($registry)->build();
+
+        $metadata = new MetaData();
+        $metadata->add_table(new \Hbatis\Schema\Table(
+            'it_bulk_entities',
+            $metadata,
+            SchemaColumn::make('id', new IntegerType(), ['primary_key' => true, 'autoincrement' => true]),
+            SchemaColumn::make('name', new StringType(50)),
+            SchemaColumn::make('balance', new NumericType(10, 2)),
+            SchemaColumn::make('age', new IntegerType()),
+        ));
+        $metadata->drop_all($engine);
+        $metadata->create_all($engine);
+
+        $session = $factory->open_session();
+
+        // 批量保存三个新实体（无主键 → 插入，主键须回填）
+        $entities = [];
+        for ($i = 1; $i <= 3; $i++) {
+            $e = new ItBulkEntity();
+            $e->name = '实体' . $i;
+            $e->balance = $i . '.50';
+            $e->age = $i * 10;
+            $entities[] = $e;
+        }
+        $affected = $session->bulk_save($entities);
+        $this->assertSame(3, $affected);
+
+        $ids = [];
+        foreach ($entities as $e) {
+            $this->assertNotNull($e->id, '自增主键应回填');
+            $ids[] = (int) $e->id;
+        }
+        $this->assertSame([1, 2, 3], $ids, '主键应按插入顺序连续回填');
+        $this->assertCount(3, array_unique($ids));
+
+        // 批量保存：一个已有主键（更新）+ 一个新实体（插入）
+        $entities[0]->name = '改过的名字';
+        $fresh = new ItBulkEntity();
+        $fresh->name = '新的';
+        $fresh->balance = '9.99';
+        $fresh->age = 99;
+        $affected2 = $session->bulk_save([$entities[0], $fresh]);
+        $this->assertSame(2, $affected2);
+
+        $rows = $session->query(ItBulkEntity::class)->order_by('id')->all();
+        $this->assertCount(4, $rows);
+        $this->assertSame('改过的名字', $rows[0]->name);
+        $this->assertSame(10, $rows[0]->age, '未改动的列应保持原值');
+        $this->assertSame('新的', $rows[3]->name);
+
+        // 批量删除
+        $removed = $session->bulk_remove([$entities[1], $entities[2]]);
+        $this->assertSame(2, $removed);
+        $this->assertCount(2, $session->query(ItBulkEntity::class)->all());
+
+        $session->close();
+        $engine->dispose();
+    }
 }
 
 /** 集成测试实体。 */
@@ -306,6 +380,25 @@ class ItUser extends Model
 #[Entity]
 #[Table('it_bulk_users')]
 class ItBulkUser extends Model
+{
+    #[Id]
+    #[Column('id', autoincrement: true)]
+    public ?int $id = null;
+
+    #[Column('name', length: 50)]
+    public string $name = '';
+
+    #[Column('balance', type: NumericType::class)]
+    public ?string $balance = null;
+
+    #[Column('age')]
+    public ?int $age = null;
+}
+
+/** 实体级批量操作集成测试实体。 */
+#[Entity]
+#[Table('it_bulk_entities')]
+class ItBulkEntity extends Model
 {
     #[Id]
     #[Column('id', autoincrement: true)]

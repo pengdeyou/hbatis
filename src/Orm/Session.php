@@ -429,6 +429,82 @@ class Session
         return $this->bulk()->update($entityClass, $rows);
     }
 
+    /**
+     * 批量保存实体：有主键的更新，无主键的插入。
+     *
+     * @param object[] $entities 待保存的实体
+     * @return int 受影响行数
+     */
+    public function bulk_save(array $entities): int
+    {
+        return $this->bulk()->save($entities);
+    }
+
+    /**
+     * 批量保存实体并返回各实体主键（与入参同序）。
+     *
+     * @param object[] $entities 待保存的实体
+     * @return array<int, mixed> 主键值列表
+     */
+    public function bulk_save_and_get_ids(array $entities): array
+    {
+        return $this->bulk()->save_and_get_ids($entities);
+    }
+
+    /**
+     * 批量删除实体。
+     *
+     * @param object[] $entities 待删除的实体（须含主键值）
+     * @return int 受影响行数
+     */
+    public function bulk_remove(array $entities): int
+    {
+        return $this->bulk()->remove($entities);
+    }
+
+    /**
+     * 为批量插入准备实体：绑定会话、同步外键、填充托管列，返回列名 => 值。
+     *
+     * @return array<string, mixed> 列名 => 值
+     */
+    public function prepare_entity_insert(object $entity, EntityMetadata $metadata): array
+    {
+        $entity->bind_session($this);
+        $this->sync_foreign_keys($entity, $metadata);
+        $this->prepare_insert_fields($entity, $metadata);
+        return $this->insert_values($entity, $metadata);
+    }
+
+    /**
+     * 登记已持久化的实体：写入一级缓存与快照。
+     */
+    public function register_persisted(object $entity, EntityMetadata $metadata): void
+    {
+        $objectId = spl_object_id($entity);
+        $this->snapshots[$objectId] = $this->snapshot($entity);
+        $this->updates[$objectId] = $entity;
+        $key = $this->primary_key_value($metadata, $entity);
+        if ($key !== null) {
+            $this->identity_map_put($entity::class, $key, $entity);
+        }
+    }
+
+    /** 由框架托管的列（版本号 / 审计列），不参与脏检查。 */
+    public function is_managed_column(EntityMetadata $metadata, ColumnMetadata $column): bool
+    {
+        foreach ([
+            $metadata->versionColumn,
+            $metadata->createdAtColumn,
+            $metadata->updatedAtColumn,
+            $metadata->tenantColumn,
+        ] as $managed) {
+            if ($managed !== null && $managed->property === $column->property) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** 执行原生语句。 */
     public function execute(SqlElement $statement): \Hbatis\Result
     {
@@ -1117,22 +1193,6 @@ class Session
             }
         }
         return $affected;
-    }
-
-    /** 由框架托管的列（版本号 / 审计列），不参与脏检查。 */
-    private function is_managed_column(EntityMetadata $metadata, ColumnMetadata $column): bool
-    {
-        foreach ([
-            $metadata->versionColumn,
-            $metadata->createdAtColumn,
-            $metadata->updatedAtColumn,
-            $metadata->tenantColumn,
-        ] as $managed) {
-            if ($managed !== null && $managed->property === $column->property) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /** 主键条件（支持复合主键）。 */
