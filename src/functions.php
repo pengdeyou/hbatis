@@ -32,6 +32,29 @@ function create_engine(string $url, array $options = []): Engine
     return new Engine($url, $options);
 }
 
+/**
+ * 注册引擎事件监听器。
+ *
+ * <pre>{@code
+ * use function Hbatis\listen;
+ * use Hbatis\Event\Event;
+ *
+ * listen($engine, Event::AFTER_CURSOR_EXECUTE, function ($conn, $stmt, $result) {
+ *     error_log($stmt->sql);
+ * });
+ * }</pre>
+ */
+function listen(Engine $engine, string $event, callable $listener): Engine
+{
+    return $engine->on($event, $listener);
+}
+
+/** 移除引擎事件监听器。 */
+function off(Engine $engine, string $event, ?callable $listener = null): Engine
+{
+    return $engine->off($event, $listener);
+}
+
 /** 构造 SELECT（传入表表示选择该表全部列）。 */
 function select(SqlElement|Schema\Table ...$columns): Select
 {

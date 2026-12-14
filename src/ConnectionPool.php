@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Hbatis;
 
+use Hbatis\Event\Event;
+use Hbatis\Event\EventDispatcher;
 use Hbatis\Orm\Exception\HbatisException;
 
 /**
@@ -52,6 +54,7 @@ final class ConnectionPool
         private float $maxLifetime = 0.0,
         private bool $validateOnBorrow = false,
         private bool $sharedSingle = false,
+        private ?EventDispatcher $events = null,
     ) {
         if ($this->maxSize < 1) {
             $this->maxSize = 1;
@@ -71,9 +74,12 @@ final class ConnectionPool
             if ($this->shared === null) {
                 $this->shared = ($this->factory)();
                 $this->created++;
+                $this->emit(Event::CONNECT, $this->shared);
+                $this->emit(Event::FIRST_CONNECT, $this->shared);
             }
             $this->sharedRefs++;
             $this->borrowed++;
+            $this->emit(Event::CHECKOUT, $this->shared);
             return $this->shared;
         }
 
@@ -86,11 +92,13 @@ final class ConnectionPool
                     || ($this->idleTimeout > 0 && microtime(true) - $idleSince > $this->idleTimeout)
                     || ($this->validateOnBorrow && !$this->isAlive($pdo))) {
                     $this->discarded++;
+                    $this->emit(Event::INVALIDATE, $pdo);
                     $this->destroy($pdo, $id);
                     continue;
                 }
                 $this->active[$id] = $pdo;
                 $this->borrowed++;
+                $this->emit(Event::CHECKOUT, $pdo);
                 return $pdo;
             }
 
@@ -101,6 +109,11 @@ final class ConnectionPool
                 $this->created++;
                 $this->active[$id] = $pdo;
                 $this->borrowed++;
+                $this->emit(Event::CONNECT, $pdo);
+                if ($this->created === 1) {
+                    $this->emit(Event::FIRST_CONNECT, $pdo);
+                }
+                $this->emit(Event::CHECKOUT, $pdo);
                 return $pdo;
             }
 
@@ -133,13 +146,16 @@ final class ConnectionPool
                 $pdo->rollBack();
             } catch (\Throwable) {
             }
+            $this->emit(Event::RESET, $pdo);
         }
         if ($this->closed || $this->expired($id) || count($this->idle) >= $this->maxSize) {
             $this->discarded++;
+            $this->emit(Event::INVALIDATE, $pdo);
             $this->destroy($pdo, $id);
             return;
         }
         $this->idle[] = [$pdo, microtime(true)];
+        $this->emit(Event::CHECKIN, $pdo);
     }
 
     /** 连接损坏时丢弃（不归还），供调用方捕获 PDOException 后使用。 */
@@ -162,6 +178,7 @@ final class ConnectionPool
             }
         }
         $this->discarded++;
+        $this->emit(Event::INVALIDATE, $pdo);
         $this->destroy($pdo, $id);
     }
 
@@ -255,6 +272,16 @@ final class ConnectionPool
             }
         }
         unset($this->createdAt[$id]);
+        $this->emit(Event::CLOSE, $pdo);
         $pdo = null;
+    }
+
+    /** 分发事件（无监听器时零开销）。 */
+    private function emit(string $event, mixed ...$args): void
+    {
+        if ($this->events === null) {
+            return;
+        }
+        $this->events->dispatch($event, $args);
     }
 }

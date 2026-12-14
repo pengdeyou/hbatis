@@ -10,6 +10,8 @@ use Hbatis\Dialect\MySqlDialect;
 use Hbatis\Dialect\OracleDialect;
 use Hbatis\Dialect\PostgreSqlDialect;
 use Hbatis\Dialect\SqliteDialect;
+use Hbatis\Event\Event;
+use Hbatis\Event\EventDispatcher;
 use Hbatis\Orm\Exception\HbatisException;
 use Hbatis\Sql\CompiledStatement;
 use Hbatis\Sql\Compiler\SqlCompiler;
@@ -28,6 +30,7 @@ use Hbatis\Sql\SqlElement;
 class Engine
 {
     private ConnectionPool $connectionPool;
+    private EventDispatcher $events;
     private bool $echo;
     private Dialect $dialect;
     private SqlCompiler $compiler;
@@ -41,6 +44,7 @@ class Engine
         $this->echo = (bool) ($options['echo'] ?? false);
         $this->dialect = $this->resolve_dialect($url, $options['dialect'] ?? null);
         $this->compiler = new SqlCompiler($this->dialect);
+        $this->events = new EventDispatcher();
         $this->connectionPool = new ConnectionPool(
             factory: fn (): \PDO => $this->create_pdo(),
             maxSize: max(1, (int) ($options['pool_size'] ?? 8)),
@@ -51,7 +55,50 @@ class Engine
             validateOnBorrow: (bool) ($options['validate_on_borrow'] ?? false),
             // 内存 SQLite 多 PDO 等于多个互不可见的库，强制共享单连接
             sharedSingle: $this->isInMemorySqlite($url),
+            events: $this->events,
         );
+    }
+
+    /**
+     * 注册事件监听器。
+     *
+     * <p>事件名见 {@see Event}：{@code before_cursor_execute} / {@code after_cursor_execute} /
+     * {@code handle_error} / {@code begin} / {@code commit} / {@code rollback} /
+     * {@code engine_connect} / {@code connect} / {@code first_connect} / {@code checkout} /
+     * {@code checkin} / {@code reset} / {@code invalidate} / {@code close}。</p>
+     *
+     * <pre>{@code
+     * $engine->on(Event::BEFORE_CURSOR_EXECUTE, function (Connection $conn, CompiledStatement $st) {
+     *     error_log($st->sql);
+     * });
+     * }</pre>
+     */
+    public function on(string $event, callable $listener): self
+    {
+        $this->events->assertKnown(Event::ALL, $event);
+        $this->events->listen($event, $listener);
+        return $this;
+    }
+
+    /** 注册安全监听器（异常被吞掉并记录，不中断分发）。 */
+    public function onSafe(string $event, callable $listener): self
+    {
+        $this->events->assertKnown(Event::ALL, $event);
+        $this->events->listenSafe($event, $listener);
+        return $this;
+    }
+
+    /** 移除事件监听器（不传监听器则移除该事件全部）。 */
+    public function off(string $event, ?callable $listener = null): self
+    {
+        $this->events->remove($event, $listener);
+        return $this;
+    }
+
+    /** 事件分发器。 */
+    public function getEvents(): EventDispatcher
+    {
+        return $this->events;
     }
 
     /** 便捷构造。 */
@@ -90,7 +137,11 @@ class Engine
     /** 从连接池借出连接。 */
     public function connect(): Connection
     {
-        return new Connection($this, $this->connectionPool->borrow());
+        $connection = new Connection($this, $this->connectionPool->borrow());
+        if ($this->events->has(Event::ENGINE_CONNECT)) {
+            $this->events->dispatch(Event::ENGINE_CONNECT, [$connection]);
+        }
+        return $connection;
     }
 
     /** 归还连接到池（由 Connection::close() 调用）。 */

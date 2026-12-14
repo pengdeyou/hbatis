@@ -22,6 +22,7 @@
 - [查询 API](#查询-api)
 - [数据库方言](#数据库方言)
 - [扩展：雪花 ID](#扩展雪花-id)
+- [事件系统（引擎 / 连接池钩子）](#事件系统引擎--连接池钩子)
 - [与 PyBatis 用法对照](#与-pybatis-用法对照)
 - [测试](#测试)
 - [许可](#许可)
@@ -739,6 +740,42 @@ $entity->id = $snowflake->nextId();     // 分布式唯一 ID（int 64 位）
 
 ---
 
+## 事件系统（引擎 / 连接池钩子）
+
+对应 PyBatis 的 `event.listen(target, "event_name", fn)`。在 `Engine` 上注册监听器，可在 SQL 执行、事务、连接池借还等环节挂钩。
+
+```php
+use Hbatis\Event\Event;
+
+// SQL 执行前（返回字符串可改写 SQL）
+$engine->on(Event::BEFORE_CURSOR_EXECUTE, function (Connection $conn, CompiledStatement $st) {
+    error_log($st->sql);
+    // return 'SELECT ...';   // 返回字符串即改写 SQL
+});
+
+// SQL 执行后 / 出错
+$engine->on(Event::AFTER_CURSOR_EXECUTE, fn ($conn, $st, $result) => error_log($st->sql));
+$engine->on(Event::HANDLE_ERROR, fn ($conn, $st, \Throwable $e) => error_log($e->getMessage()));
+
+// 事务
+$engine->on(Event::BEGIN, fn ($conn) => /* ... */);
+$engine->on(Event::COMMIT, fn ($conn) => /* ... */);
+$engine->on(Event::ROLLBACK, fn ($conn) => /* ... */);
+
+// 连接池
+$engine->on(Event::CHECKOUT, fn (\PDO $pdo) => /* 借出 */);
+$engine->on(Event::CHECKIN, fn (\PDO $pdo) => /* 归还 */);
+$engine->on(Event::INVALIDATE, fn (\PDO $pdo) => /* 丢弃失效连接 */);
+```
+
+也可用全局函数 `listen($engine, $event, $fn)` / `off($engine, $event, $fn)`。
+
+**事件清单**：`before_cursor_execute`、`after_cursor_execute`、`handle_error`、`begin`、`commit`、`rollback`、`engine_connect`、`connect`、`first_connect`、`checkout`、`checkin`、`reset`、`invalidate`、`close`。
+
+监听器抛出的异常默认向上抛出并中断分发；用 `onSafe()` 注册则异常被吞掉、不影响后续监听器。
+
+---
+
 ## 测试
 
 ```bash
@@ -746,7 +783,7 @@ vendor/bin/phpunit                    # 全部
 vendor/bin/phpunit --filter CoreTest  # 单个测试类
 ```
 
-当前 **86 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
+当前 **99 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
 
 - `CoreTest` —— SQL 表达式语言：增删改查、条件组合、排序分页、聚合、JOIN、子查询、UNION、CTE、CASE、批量插入、UPSERT、事务回滚、反射
 - `CoreAdvancedTest` —— 窗口函数、PIVOT / UNPIVOT、递归 CTE、批量 CASE WHEN 更新、子查询内 UNION 保留
@@ -757,6 +794,7 @@ vendor/bin/phpunit --filter CoreTest  # 单个测试类
 - `MultiDialectIT` —— **真实数据库**验证：MySQL 8.4 / PostgreSQL 16 / SQLite 核心 CRUD 与 ORM 往返
 - `SnowflakeTest` —— 雪花 ID：唯一性、单调性、跨 worker 隔离、时间戳回解、非法参数
 - `ConnectionPoolTest` —— 连接池：借出/归还复用、容量上限、借出超时、幂等关闭、事务回滚、损坏丢弃、最大生命周期回收、健康检查、内存 SQLite 共享单连接、统计
+- `EventTest` —— 事件系统：SQL 执行前/后钩子、SQL 改写、错误处理、事务事件、引擎/连接池事件、监听器移除与安全监听器
 
 集成测试连接可用环境变量覆盖：`HBATIS_IT_MYSQL_URL` / `HBATIS_IT_POSTGRES_URL` / `HBATIS_IT_SQLITE_URL`；**数据库不可用时自动跳过**，不影响构建。
 

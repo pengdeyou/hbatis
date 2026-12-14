@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Hbatis;
 
+use Hbatis\Event\Event;
 use Hbatis\Orm\Exception\HbatisException;
 use Hbatis\Sql\BindParameter;
 use Hbatis\Sql\CompiledStatement;
@@ -46,6 +47,17 @@ class Connection
     /** 执行已编译的语句。 */
     public function execute_compiled(CompiledStatement $compiled): Result
     {
+        $events = $this->engine->getEvents();
+        // before_cursor_execute：监听器可返回改写后的 SQL 文本
+        if ($events->has(Event::BEFORE_CURSOR_EXECUTE)) {
+            $rewritten = $events->dispatchFirst(
+                Event::BEFORE_CURSOR_EXECUTE,
+                [$this, $compiled]
+            );
+            if (is_string($rewritten) && $rewritten !== $compiled->sql) {
+                $compiled = new CompiledStatement($rewritten, $compiled->params);
+            }
+        }
         if ($this->engine->isEcho()) {
             echo $compiled->sql . ' -- params: ' . json_encode(
                 array_map(static fn (BindParameter $p) => $p->value, $compiled->params),
@@ -56,19 +68,32 @@ class Connection
             $statement = $this->pdo->prepare($compiled->sql);
             $this->bind_all($statement, $compiled->params);
             $statement->execute();
-            if ($statement->columnCount() > 0) {
-                $rows = $statement->fetchAll(\PDO::FETCH_ASSOC);
-                $names = array_keys($rows[0] ?? []);
-                if ($names === []) {
-                    $meta = $statement->getColumnMeta(0);
-                    $names = $meta === false ? [] : [$meta['name'] ?? ''];
-                }
-                return new Result($names, $rows, count($rows), $this->last_insert_id());
-            }
-            return new Result([], [], $statement->rowCount(), $this->last_insert_id());
+            $result = $this->build_result($statement);
         } catch (\PDOException $e) {
+            if ($events->has(Event::HANDLE_ERROR)) {
+                $events->dispatch(Event::HANDLE_ERROR, [$this, $compiled, $e]);
+            }
             throw HbatisException::databaseError('执行 SQL 失败：' . $compiled->sql, $e);
         }
+        if ($events->has(Event::AFTER_CURSOR_EXECUTE)) {
+            $events->dispatch(Event::AFTER_CURSOR_EXECUTE, [$this, $compiled, $result]);
+        }
+        return $result;
+    }
+
+    /** 由 PDOStatement 构造结果。 */
+    private function build_result(\PDOStatement $statement): Result
+    {
+        if ($statement->columnCount() > 0) {
+            $rows = $statement->fetchAll(\PDO::FETCH_ASSOC);
+            $names = array_keys($rows[0] ?? []);
+            if ($names === []) {
+                $meta = $statement->getColumnMeta(0);
+                $names = $meta === false ? [] : [$meta['name'] ?? ''];
+            }
+            return new Result($names, $rows, count($rows), $this->last_insert_id());
+        }
+        return new Result([], [], $statement->rowCount(), $this->last_insert_id());
     }
 
     /** 绑定参数（按类型绑定）。 */
@@ -111,6 +136,7 @@ class Connection
         }
         $this->pdo->beginTransaction();
         $this->inTransaction = true;
+        $this->engine->getEvents()->dispatch(Event::BEGIN, [$this]);
     }
 
     public function commit(): void
@@ -119,6 +145,7 @@ class Connection
             $this->pdo->commit();
         }
         $this->inTransaction = false;
+        $this->engine->getEvents()->dispatch(Event::COMMIT, [$this]);
     }
 
     public function rollback(): void
@@ -127,6 +154,7 @@ class Connection
             $this->pdo->rollBack();
         }
         $this->inTransaction = false;
+        $this->engine->getEvents()->dispatch(Event::ROLLBACK, [$this]);
     }
 
     public function inTransaction(): bool
