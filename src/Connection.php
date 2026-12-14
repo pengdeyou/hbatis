@@ -41,7 +41,10 @@ class Connection
     public function execute(SqlElement $statement): Result
     {
         $compiled = $this->engine->getCompiler()->compile($statement);
-        return $this->execute_compiled($compiled);
+        $result = $this->execute_compiled($compiled);
+        // 写语句后整表失效二级缓存（所有写路径都经过这里）
+        $this->engine->invalidateCacheForWrite($statement);
+        return $result;
     }
 
     /** 执行已编译的语句。 */

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Hbatis;
 
+use Hbatis\Cache\ArrayCache;
+use Hbatis\Cache\CacheInterface;
 use Hbatis\Dialect\Dialect;
 use Hbatis\Dialect\MssqlDialect;
 use Hbatis\Dialect\MySqlDialect;
@@ -15,7 +17,10 @@ use Hbatis\Event\EventDispatcher;
 use Hbatis\Orm\Exception\HbatisException;
 use Hbatis\Sql\CompiledStatement;
 use Hbatis\Sql\Compiler\SqlCompiler;
+use Hbatis\Sql\Delete;
+use Hbatis\Sql\Insert;
 use Hbatis\Sql\SqlElement;
+use Hbatis\Sql\Update;
 
 /**
  * 引擎：连接池 + 方言 + 编译器。
@@ -36,6 +41,7 @@ class Engine
     private SqlCompiler $compiler;
     private string $url;
     private array $options;
+    private ?CacheInterface $cache = null;
 
     public function __construct(string $url, array $options = [])
     {
@@ -57,6 +63,33 @@ class Engine
             sharedSingle: $this->isInMemorySqlite($url),
             events: $this->events,
         );
+        $this->cache = $this->resolve_cache($options['cache'] ?? null);
+    }
+
+    /**
+     * 解析二级缓存配置。
+     *
+     * <p>支持 {@code true}（默认内存缓存）、{@see CacheInterface} 实例，
+     * 或 {@code ['max_entries' => 2000, 'ttl' => 60]} 形式的参数数组。</p>
+     */
+    private function resolve_cache(mixed $config): ?CacheInterface
+    {
+        if ($config === null || $config === false) {
+            return null;
+        }
+        if ($config instanceof CacheInterface) {
+            return $config;
+        }
+        if ($config === true) {
+            return new ArrayCache();
+        }
+        if (is_array($config)) {
+            return new ArrayCache(
+                maxEntries: max(1, (int) ($config['max_entries'] ?? 1024)),
+                defaultTtl: max(0, (int) ($config['ttl'] ?? 0)),
+            );
+        }
+        throw HbatisException::argumentError('cache 选项必须是 true、数组或 CacheInterface 实例');
     }
 
     /**
@@ -99,6 +132,49 @@ class Engine
     public function getEvents(): EventDispatcher
     {
         return $this->events;
+    }
+
+    /**
+     * 挂载二级缓存（跨会话共享的查询缓存）。
+     *
+     * <p>不挂载时 ORM 只用会话内的一级缓存。挂载后同表写入会自动整表失效。</p>
+     *
+     * <pre>{@code
+     * $engine->setCache(new ArrayCache(maxEntries: 2000));
+     * }</pre>
+     */
+    public function setCache(?CacheInterface $cache): self
+    {
+        $this->cache = $cache;
+        return $this;
+    }
+
+    /** 二级缓存后端（未启用时返回 null）。 */
+    public function getCache(): ?CacheInterface
+    {
+        return $this->cache;
+    }
+
+    /**
+     * 写语句执行后清理对应表的二级缓存。
+     *
+     * <p>所有 SQL 都经由 {@see Connection::execute()}，因此 flush、Query 批量更新/删除、
+     * BulkOperation 以及原生 insert/update/delete 助手都会被覆盖。</p>
+     */
+    public function invalidateCacheForWrite(SqlElement $statement): void
+    {
+        if ($this->cache === null) {
+            return;
+        }
+        $table = match (true) {
+            $statement instanceof Insert => $statement->table->name,
+            $statement instanceof Update => $statement->table->name,
+            $statement instanceof Delete => $statement->table->name,
+            default => null,
+        };
+        if ($table !== null) {
+            $this->cache->clear($table);
+        }
     }
 
     /** 便捷构造。 */

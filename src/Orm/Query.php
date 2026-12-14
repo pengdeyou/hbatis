@@ -127,15 +127,15 @@ class Query
     /** 全部结果（实体列表）。 */
     public function all(): array
     {
+        $metadata = $this->session->getRegistry()->metadata_for($this->entityClass);
         $select = $this->build_select();
         foreach ($this->session->getInterceptors() as $interceptor) {
             $interceptor->before_query($this->session, $this->entityClass, $select);
         }
-        $result = $this->session->execute($select);
+        $result = $this->session->execute_cached($metadata, $select);
         foreach ($this->session->getInterceptors() as $interceptor) {
             $interceptor->after_query($this->session, $this->entityClass, $result);
         }
-        $metadata = $this->session->getRegistry()->metadata_for($this->entityClass);
         $items = [];
         foreach ($result->all() as $row) {
             $items[] = $this->session->hydrate($metadata, $row);

@@ -20,6 +20,7 @@
 - [继承映射（JOINED / SINGLE_TABLE）](#继承映射joined--single_table)
 - [Session 与生命周期](#session-与生命周期)
 - [批量持久化](#批量持久化)
+- [二级缓存](#二级缓存)
 - [查询 API](#查询-api)
 - [数据库方言](#数据库方言)
 - [扩展：雪花 ID](#扩展雪花-id)
@@ -701,6 +702,46 @@ $session->bulk_remove([$a, $b]);
 
 ---
 
+## 二级缓存
+
+会话内的一级缓存只覆盖单个 Session；挂载二级缓存后，跨会话的查询结果也能复用。
+
+```php
+use Hbatis\Cache\ArrayCache;
+
+// 方式一：构造时开启
+$engine = new Engine('sqlite:///:memory:', ['cache' => ['max_entries' => 2000, 'ttl' => 60]]);
+
+// 方式二：运行时挂载
+$engine->setCache(new ArrayCache(maxEntries: 2000, defaultTtl: 60));
+```
+
+**行为说明**
+
+| 项 | 规则 |
+| --- | --- |
+| 缓存内容 | 缓存**原始行**而非实体对象；命中后重新组装实体，跨会话不共享可变对象 |
+| 缓存范围 | `get()` / `find_by_key()` 按主键缓存，`query()->all()` 按「SQL + 参数」缓存 |
+| 失效 | 任何写操作（`flush()`、批量更新删除、批量持久化、原生 SQL）按**物理表整表失效** |
+| 键隔离 | 缓存键包含**实体类型**与**租户 ID**，单表继承与多租户不会串数据 |
+| 事务 | 事务内不读也不写缓存，避免未提交的中间状态外泄 |
+| 不缓存 | JOINED 继承（跨多表，失效边界复杂）；单次结果超过 1000 行 |
+
+外部缓存（Redis / Memcached）只需实现 `Hbatis\Cache\CacheInterface`：
+
+```php
+final class RedisCache implements \Hbatis\Cache\CacheInterface
+{
+    public function get(string $namespace, string $key, mixed $default = null): mixed { /* ... */ }
+    public function set(string $namespace, string $key, mixed $value, ?int $ttl = null): void { /* ... */ }
+    public function delete(string $namespace, string $key): void { /* ... */ }
+    public function clear(?string $namespace = null): void { /* ... */ }
+    public function getStats(): array { /* ... */ }
+}
+```
+
+---
+
 ## 查询 API
 
 ```php
@@ -837,7 +878,7 @@ vendor/bin/phpunit                    # 全部
 vendor/bin/phpunit --filter CoreTest  # 单个测试类
 ```
 
-当前 **130 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
+当前 **145 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
 
 - `CoreTest` —— SQL 表达式语言：增删改查、条件组合、排序分页、聚合、JOIN、子查询、UNION、CTE、CASE、批量插入、UPSERT、事务回滚、反射
 - `CoreAdvancedTest` —— 窗口函数、PIVOT / UNPIVOT、递归 CTE、批量 CASE WHEN 更新、子查询内 UNION 保留
@@ -850,6 +891,7 @@ vendor/bin/phpunit --filter CoreTest  # 单个测试类
 - `ConnectionPoolTest` —— 连接池：借出/归还复用、容量上限、借出超时、幂等关闭、事务回滚、损坏丢弃、最大生命周期回收、健康检查、内存 SQLite 共享单连接、统计
 - `EventTest` —— 事件系统：SQL 执行前/后钩子、SQL 改写、错误处理、事务事件、引擎/连接池事件、监听器移除与安全监听器
 - `BulkOperationTest` —— 批量持久化：多值 INSERT、列集合分组拆批、主键回填、CASE WHEN 批量更新、类型保持、租户/版本列托管、实体级批量保存/删除
+- `CacheTest` —— 二级缓存：跨会话命中、列表查询缓存、整表失效（ORM 写入 / 原生 SQL / 批量写入）、负缓存、事务隔离、租户隔离、实体类型隔离、LRU 淘汰、TTL 过期
 
 集成测试连接可用环境变量覆盖：`HBATIS_IT_MYSQL_URL` / `HBATIS_IT_POSTGRES_URL` / `HBATIS_IT_SQLITE_URL`；**数据库不可用时自动跳过**，不影响构建。
 

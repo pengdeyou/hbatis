@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Hbatis\Orm;
 
+use Hbatis\Cache\CacheInterface;
 use Hbatis\Connection;
 use Hbatis\Engine;
 use Hbatis\Orm\Exception\HbatisException;
@@ -26,6 +27,9 @@ use Hbatis\Sql\Update;
  */
 class Session
 {
+    /** 二级缓存：单条列表结果的最大缓存行数（超过则不缓存，避免大结果占用内存）。 */
+    private const CACHE_MAX_ROWS = 1000;
+
     /** @var array<int, object> 待插入 */
     private array $inserts = [];
 
@@ -266,6 +270,19 @@ class Session
             return $cached;
         }
         $table = $this->table_of($metadata);
+
+        // 二级缓存：跨会话共享，缓存原始行（命中后重新组装实体）
+        $cache = $this->cache_backend($metadata);
+        $cacheKey = $cache === null
+            ? null
+            : $this->cache_key('byid', $entityClass, [$primaryKey->column => $id]);
+        if ($cache !== null && $cacheKey !== null) {
+            $row = $cache->get($table->name, $cacheKey);
+            if (is_array($row)) {
+                return $row === [] ? null : $this->hydrate($metadata, $row);
+            }
+        }
+
         $select = $this->entity_select($metadata)
             ->where($table->c->{$primaryKey->column}->eq($id));
         $softDelete = $this->soft_delete_condition($metadata, $table);
@@ -278,6 +295,9 @@ class Session
         }
         $result = $this->connection()->execute($select);
         $row = $result->first();
+        if ($cache !== null && $cacheKey !== null) {
+            $cache->set($table->name, $cacheKey, $row ?? []);
+        }
         if ($row === null) {
             return null;
         }
@@ -334,7 +354,22 @@ class Session
         if ($tenant !== null) {
             $select->where($tenant);
         }
+        // 二级缓存：复合主键按「键值组合」缓存
+        $cache = $this->cache_backend($metadata);
+        $cacheKey = $cache === null
+            ? null
+            : $this->cache_key('bykey', $entityClass, $values);
+        if ($cache !== null && $cacheKey !== null) {
+            $row = $cache->get($table->name, $cacheKey);
+            if (is_array($row)) {
+                return $row === [] ? null : $this->hydrate($metadata, $row);
+            }
+        }
+
         $row = $this->connection()->execute($select)->first();
+        if ($cache !== null && $cacheKey !== null) {
+            $cache->set($table->name, $cacheKey, $row ?? []);
+        }
         if ($row === null) {
             return null;
         }
@@ -509,6 +544,91 @@ class Session
     public function execute(SqlElement $statement): \Hbatis\Result
     {
         return $this->connection()->execute($statement);
+    }
+
+    // ---------- 二级缓存 ----------
+
+    /**
+     * 执行实体查询并使用二级缓存。
+     *
+     * <p>缓存的是<strong>原始行数组</strong>，命中后重新组装实体，
+     * 因此多个会话之间不会共享同一个可变对象。</p>
+     *
+     * <p>事务内不缓存；JOINED 继承跨多表不缓存。</p>
+     */
+    public function execute_cached(EntityMetadata $metadata, Select $select): \Hbatis\Result
+    {
+        $cache = $this->cache_backend($metadata);
+        if ($cache === null) {
+            return $this->execute($select);
+        }
+        $key = $this->list_cache_key($metadata, $select);
+        if ($key === null) {
+            return $this->execute($select);
+        }
+        $namespace = $this->table_of($metadata)->name;
+        $cached = $cache->get($namespace, $key);
+        if (is_array($cached)) {
+            $columnNames = $cached === [] ? [] : array_keys($cached[0]);
+            return new \Hbatis\Result($columnNames, $cached, count($cached));
+        }
+        $result = $this->execute($select);
+        $rows = $result->all();
+        if (count($rows) <= self::CACHE_MAX_ROWS) {
+            $cache->set($namespace, $key, $rows);
+        }
+        return $result;
+    }
+
+    /**
+     * 二级缓存后端（不可用时返回 null）。
+     *
+     * <p>事务内不读写缓存（避免未提交的中间状态污染其他会话）；
+     * JOINED 继承涉及多张表，整表失效边界复杂，同样不缓存。</p>
+     */
+    private function cache_backend(EntityMetadata $metadata): ?CacheInterface
+    {
+        $cache = $this->engine->getCache();
+        if ($cache === null || $this->inTransaction) {
+            return null;
+        }
+        if ($metadata->isJoined()) {
+            return null;
+        }
+        return $cache;
+    }
+
+    /**
+     * 构造缓存键：类型 + 实体类 + 租户 + 负载哈希。
+     *
+     * <p>实体类参与键计算，避免单表继承下不同子类互相串数据；
+     * 租户参与键计算，避免多租户串数据。</p>
+     */
+    private function cache_key(string $kind, string $entityClass, array $payload): string
+    {
+        return $kind . '|' . $entityClass . '|' . $this->tenant_key_part() . '|' . md5(serialize($payload));
+    }
+
+    /** 列表查询缓存键：基于编译后的 SQL 与绑定参数。 */
+    private function list_cache_key(EntityMetadata $metadata, Select $select): ?string
+    {
+        try {
+            $compiled = $this->engine->getCompiler()->compile($select);
+        } catch (\Throwable) {
+            return null;
+        }
+        $hash = md5($compiled->sql . "\n" . serialize($compiled->getValues()));
+        return 'list|' . $metadata->entityClass . '|' . $this->tenant_key_part() . '|' . $hash;
+    }
+
+    /** 租户标识在缓存键中的表示。 */
+    private function tenant_key_part(): string
+    {
+        $tenant = TenantContext::get();
+        if ($tenant === null) {
+            return '-';
+        }
+        return is_scalar($tenant) ? (string) $tenant : md5(serialize($tenant));
     }
 
     /**
