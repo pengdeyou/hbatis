@@ -451,6 +451,34 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
         $engine->dispose();
     }
 
+
+    /**
+     * 建表幂等：重复执行 create_all 不应报错（各库的存在性查询语句不同）。
+     */
+    #[DataProvider('targetProvider')]
+    public function testCreateAllIsIdempotent(string $id): void
+    {
+        $engine = $this->connect($id);
+        if ($engine === null) {
+            return;
+        }
+        $metadata = new MetaData();
+        $metadata->add_table(new \Hbatis\Schema\Table(
+            'it_ddl_items',
+            $metadata,
+            SchemaColumn::make('id', new IntegerType(), ['primary_key' => true, 'autoincrement' => true]),
+            SchemaColumn::make('name', new StringType(50)),
+        ));
+        $metadata->drop_all($engine);
+        $metadata->create_all($engine);
+        $metadata->create_all($engine);   // 幂等：第二次应跳过
+        $this->assertTrue($metadata->table_exists($engine, 'it_ddl_items'));
+
+        $metadata->drop_all($engine);
+        $this->assertFalse($metadata->table_exists($engine, 'it_ddl_items'));
+        $engine->dispose();
+    }
+
 }
 
 

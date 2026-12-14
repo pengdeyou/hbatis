@@ -84,4 +84,10 @@ class MssqlDialect extends Dialect
     {
         return 'EXEC ' . $this->quoteIdentifier($name) . ' ' . implode(', ', $placeholders);
     }
+
+    /** SQL Server 的索引目录是 sys.indexes。 */
+    public function indexExistsSql(): string
+    {
+        return 'SELECT COUNT(*) FROM sys.indexes WHERE name = ?';
+    }
 }

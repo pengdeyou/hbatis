@@ -117,4 +117,16 @@ class OracleDialect extends Dialect
     {
         return 'SELECT * FROM TABLE(' . $this->quoteIdentifier($name) . '(' . implode(', ', $placeholders) . '))';
     }
+
+    /** Oracle 没有 information_schema，用 user_tables 判断表是否存在（标识符大写）。 */
+    public function tableExistsSql(): string
+    {
+        return 'SELECT COUNT(*) FROM user_tables WHERE table_name = UPPER(?)';
+    }
+
+    /** Oracle 用 user_indexes 判断索引是否存在（标识符大写）。 */
+    public function indexExistsSql(): string
+    {
+        return 'SELECT COUNT(*) FROM user_indexes WHERE index_name = UPPER(?)';
+    }
 }

@@ -104,4 +104,10 @@ class PostgreSqlDialect extends Dialect
     {
         return true;
     }
+
+    /** PostgreSQL 的索引目录是 pg_indexes（information_schema.statistics 是 MySQL 的）。 */
+    public function indexExistsSql(): string
+    {
+        return 'SELECT COUNT(*) FROM pg_indexes WHERE indexname = ?';
+    }
 }

@@ -75,4 +75,16 @@ class SqliteDialect extends Dialect
     {
         return false;
     }
+
+    /** SQLite 用 sqlite_master 判断表是否存在。 */
+    public function tableExistsSql(): string
+    {
+        return "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?";
+    }
+
+    /** SQLite 用 sqlite_master 判断索引是否存在。 */
+    public function indexExistsSql(): string
+    {
+        return "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?";
+    }
 }

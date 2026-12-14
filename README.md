@@ -79,7 +79,7 @@ $users = new Table('users', $metadata,
 // 2. 创建引擎（连接池 + 方言）
 $engine = create_engine('sqlite:///:memory:');
 
-// 3. 建表
+// 3. 建表（幂等：表 / 索引已存在会跳过，可反复执行）
 $metadata->create_all($engine);
 
 // 4. 写入
@@ -602,6 +602,7 @@ class Manager extends Employee {
 ```
 
 - `create_all()` 自动建根表（含鉴别器列）与各子表（主键为指向根表的外键）。
+- `create_all()` **幂等**：表或索引已存在就跳过，可反复执行；只负责建表，**不会修改已有表结构**（加列 / 改类型请用 ALTER）；`create_all($engine, force: true)` 可无视存在性检查强制重建。
 - 插入按「根表 → 子表」顺序，自增主键在根表生成后回填子表；删除按反序执行。
 - 更新按列所属物理表分组，只 UPDATE 变化列所在的表。
 - 查询子类自动 JOIN 根表并按鉴别器过滤，兄弟子类行不会混入。
@@ -1016,7 +1017,7 @@ vendor/bin/phpunit                    # 全部
 vendor/bin/phpunit --filter CoreTest  # 单个测试类
 ```
 
-当前 **182 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
+当前 **191 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
 
 - `CoreTest` —— SQL 表达式语言：增删改查、条件组合、排序分页、聚合、JOIN、子查询、UNION、CTE、CASE、批量插入、UPSERT、事务回滚、反射
 - `CoreAdvancedTest` —— 窗口函数、PIVOT / UNPIVOT、递归 CTE、批量 CASE WHEN 更新、子查询内 UNION 保留
@@ -1033,6 +1034,7 @@ vendor/bin/phpunit --filter CoreTest  # 单个测试类
 - `ReadWriteSplitTest` —— 读写分离：写走主库 / 读走从库、事务内读主库、写后保护窗口、从库不可用降级、方言不一致拒绝、从库只读保护、`refresh` 读主库
 - `ProcedureTest` —— 存储过程与函数：各方言 SQL 渲染、参数类型推断与显式指定、NULL 参数、SQLite 自定义函数实测、Session 调用、事件触发
 - `ShardingTest` —— 水平分片：写路由、跨分片查询合并、分片键命中单分片、主键跨分片查找、更新删除归属分片、条件更新跨分片、实体级批量分组、固定分片、mapping 级批量拦截
+- `DdlTest` —— DDL 幂等：重复建表不报错、缺失的表仍会补建、索引不重复创建、强制重建报错、删表幂等
 
 集成测试连接可用环境变量覆盖：`HBATIS_IT_MYSQL_URL` / `HBATIS_IT_POSTGRES_URL` / `HBATIS_IT_SQLITE_URL`；**数据库不可用时自动跳过**，不影响构建。
 

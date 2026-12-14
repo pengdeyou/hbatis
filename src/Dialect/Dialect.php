@@ -162,6 +162,26 @@ abstract class Dialect
         return 'DROP INDEX IF EXISTS ' . $this->quoteIdentifier($indexName);
     }
 
+    // ---------- 元数据查询 ----------
+
+    /**
+     * 表是否存在的查询语句（绑定参数：表名）。
+     *
+     * <p>用于让建表幂等：表已存在就跳过。</p>
+     */
+    public function tableExistsSql(): string
+    {
+        return 'SELECT COUNT(*) FROM information_schema.tables WHERE table_name = ?';
+    }
+
+    /**
+     * 索引是否存在的查询语句（绑定参数：索引名）。
+     */
+    public function indexExistsSql(): string
+    {
+        return 'SELECT COUNT(*) FROM information_schema.statistics WHERE index_name = ?';
+    }
+
     // ---------- 存储过程 / 函数 ----------
 
     /** 是否支持存储过程调用。 */

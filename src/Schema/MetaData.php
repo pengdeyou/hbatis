@@ -71,15 +71,55 @@ class MetaData
         return $sorted;
     }
 
-    /** 建全部表。 */
-    public function create_all(Engine $engine): void
+    /**
+     * 建全部表（幂等）。
+     *
+     * <p>表已存在就跳过，索引已存在也跳过，因此可以反复执行而不会报错。
+     * 注意：只负责「建表」，<strong>不会修改已有表的结构</strong>
+     * （加列 / 改类型请用 ALTER）。</p>
+     *
+     * @param bool $force true 时无视存在性检查（表已存在会直接报错）
+     */
+    public function create_all(Engine $engine, bool $force = false): void
     {
         $builder = new DdlBuilder($engine->getDialect());
         foreach ($this->sorted_tables() as $table) {
+            if (!$force && $this->table_exists($engine, $table->name)) {
+                continue;
+            }
             $engine->execute(new \Hbatis\Sql\Literal($builder->create_table($table)));
             foreach ($table->getIndexes() as $index) {
+                if (!$force && $this->index_exists($engine, $index->name)) {
+                    continue;
+                }
                 $engine->execute(new \Hbatis\Sql\Literal($builder->create_index($table, $index)));
             }
+        }
+    }
+
+    /** 表是否已存在。 */
+    public function table_exists(Engine $engine, string $tableName): bool
+    {
+        return $this->count_query($engine, $engine->getDialect()->tableExistsSql(), [$tableName]);
+    }
+
+    /** 索引是否已存在。 */
+    public function index_exists(Engine $engine, string $indexName): bool
+    {
+        return $this->count_query($engine, $engine->getDialect()->indexExistsSql(), [$indexName]);
+    }
+
+    /** 执行一条返回计数的查询，判断是否大于 0。 */
+    private function count_query(Engine $engine, string $sql, array $params): bool
+    {
+        $connection = $engine->connect();
+        try {
+            $statement = $connection->pdo()->prepare($sql);
+            $statement->execute($params);
+            $row = $statement->fetch(\PDO::FETCH_NUM);
+            return (int) ($row[0] ?? 0) > 0;
+        } finally {
+            $connection->close();
         }
     }
 
