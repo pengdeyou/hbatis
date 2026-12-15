@@ -24,7 +24,7 @@ use Hbatis\Orm\Exception\HbatisException;
  * }
  * }</pre>
  */
-abstract class Model
+abstract class Model implements \JsonSerializable
 {
     /** 共享的元数据注册表。 */
     protected static ?MetadataRegistry $registry = null;
@@ -119,5 +119,43 @@ abstract class Model
     public function clearLoadedRelations(): void
     {
         $this->loadedRelations = [];
+    }
+
+    /**
+     * 实体转数组（只含列字段，键为列名）。
+     *
+     * <p>让实体可以直接被 JSON 编码（{@see jsonSerialize()}），
+     * 例如在 Web 框架里直接把实体作为响应体返回。</p>
+     *
+     * @param bool $withRelations 是否附带已加载的关系
+     */
+    public function toArray(bool $withRelations = false): array
+    {
+        $out = [];
+
+        foreach (static::metadata()->columns as $column) {
+            $property = $column->property;
+            if (!property_exists($this, $property)) {
+                continue;
+            }
+            $reflection = new \ReflectionProperty(static::class, $property);
+            $out[$column->column] = $reflection->isInitialized($this)
+                ? $reflection->getValue($this)
+                : null;
+        }
+
+        if ($withRelations) {
+            foreach ($this->loadedRelations as $name => $value) {
+                $out[$name] = $value;
+            }
+        }
+
+        return $out;
+    }
+
+    /** JSON 序列化（{@see toArray()}）。 */
+    public function jsonSerialize(): array
+    {
+        return $this->toArray();
     }
 }
