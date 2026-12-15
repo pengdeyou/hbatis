@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/pengdeyou/hbatis/actions/workflows/tests.yml/badge.svg)](https://github.com/pengdeyou/hbatis/actions/workflows/tests.yml)
 [![Packagist](https://img.shields.io/packagist/v/hbatis/hbatis.svg)](https://packagist.org/packages/hbatis/hbatis)
+[![Gitee](https://gitee.com/phpbatis/hbatis/raw/master/README.md?giteeplugin=1)](https://gitee.com/phpbatis/hbatis)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 **hbatis —— PHP 通用 ORM。** 参考 [PyBatis](https://github.com/scitix/pbatis)（Python 版）的架构与用法设计，提供 Schema 元数据、SQL 表达式语言、方言编译、连接池与声明式 ORM。
