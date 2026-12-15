@@ -66,7 +66,7 @@ class DdlBuilder
             $parts[] = $sql;
         }
 
-        return 'CREATE TABLE ' . $quote($table->name) . " (\n  " . implode(",\n  ", $parts) . "\n)";
+        return 'CREATE TABLE ' . $quote($table->getName()) . " (\n  " . implode(",\n  ", $parts) . "\n)";
     }
 
     /** 单列定义（渲染逻辑在方言层，便于迁移复用）。 */
@@ -80,13 +80,13 @@ class DdlBuilder
     {
         $quote = fn (string $name) => $this->dialect->quoteIdentifier($name);
         return 'CREATE ' . ($index->unique ? 'UNIQUE ' : '') . 'INDEX ' . $quote($index->name)
-            . ' ON ' . $quote($table->name)
+            . ' ON ' . $quote($table->getName())
             . ' (' . implode(', ', array_map($quote, $index->columns)) . ')';
     }
 
     /** DROP TABLE 语句。 */
     public function drop_table(Table $table): string
     {
-        return 'DROP TABLE IF EXISTS ' . $this->dialect->quoteIdentifier($table->name);
+        return 'DROP TABLE IF EXISTS ' . $this->dialect->quoteIdentifier($table->getName());
     }
 }

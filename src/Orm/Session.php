@@ -318,7 +318,7 @@ class Session
             ? null
             : $this->cache_key('byid', $entityClass, [$primaryKey->column => $id]);
         if ($cache !== null && $cacheKey !== null) {
-            $row = $cache->get($table->name, $cacheKey);
+            $row = $cache->get($table->getName(), $cacheKey);
             if (is_array($row)) {
                 return $row === [] ? null : $this->hydrate($metadata, $row);
             }
@@ -337,7 +337,7 @@ class Session
         $result = $this->execute_read($select);
         $row = $result->first();
         if ($cache !== null && $cacheKey !== null) {
-            $cache->set($table->name, $cacheKey, $row ?? []);
+            $cache->set($table->getName(), $cacheKey, $row ?? []);
         }
         if ($row === null) {
             return null;
@@ -401,7 +401,7 @@ class Session
             ? null
             : $this->cache_key('bykey', $entityClass, $values);
         if ($cache !== null && $cacheKey !== null) {
-            $row = $cache->get($table->name, $cacheKey);
+            $row = $cache->get($table->getName(), $cacheKey);
             if (is_array($row)) {
                 return $row === [] ? null : $this->hydrate($metadata, $row);
             }
@@ -409,7 +409,7 @@ class Session
 
         $row = $this->execute_read($select)->first();
         if ($cache !== null && $cacheKey !== null) {
-            $cache->set($table->name, $cacheKey, $row ?? []);
+            $cache->set($table->getName(), $cacheKey, $row ?? []);
         }
         if ($row === null) {
             return null;
@@ -607,7 +607,7 @@ class Session
         if ($key === null) {
             return $this->execute_read($select);
         }
-        $namespace = $this->table_of($metadata)->name;
+        $namespace = $this->table_of($metadata)->getName();
         $cached = $cache->get($namespace, $key);
         if (is_array($cached)) {
             $columnNames = $cached === [] ? [] : array_keys($cached[0]);

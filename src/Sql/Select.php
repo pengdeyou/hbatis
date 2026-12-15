@@ -80,9 +80,19 @@ class Select implements SqlElement
         return $this;
     }
 
-    /** FROM 表。 */
+    /**
+     * FROM 表。
+     *
+     * <p>同一个来源重复添加会被忽略：{@code select($users)->select_from($users)}
+     * 只产生一个 {@code FROM users}，不会退化成自连接。</p>
+     */
     public function select_from(Table|Select $source, ?string $alias = null): self
     {
+        foreach ($this->froms as $from) {
+            if ($from->source === $source && $from->alias === $alias) {
+                return $this;
+            }
+        }
         $this->froms[] = FromClause::of($source, $alias);
         return $this;
     }

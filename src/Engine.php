@@ -186,9 +186,9 @@ class Engine
             return;
         }
         $table = match (true) {
-            $statement instanceof Insert => $statement->table->name,
-            $statement instanceof Update => $statement->table->name,
-            $statement instanceof Delete => $statement->table->name,
+            $statement instanceof Insert => $statement->table->getName(),
+            $statement instanceof Update => $statement->table->getName(),
+            $statement instanceof Delete => $statement->table->getName(),
             default => null,
         };
         if ($table !== null) {

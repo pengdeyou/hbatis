@@ -95,7 +95,7 @@ $engine->begin(function ($conn) use ($users) {
 
 // 5. 查询
 $conn = $engine->connect();
-foreach ($conn->execute(select($users)->where($users->c->name->eq('张三')))->objects() as $row) {
+foreach ($conn->execute(select($users)->where($users->name->eq('张三')))->objects() as $row) {
     echo $row->id, ' ', $row->name, PHP_EOL;
 }
 $conn->close();
@@ -180,6 +180,18 @@ $orderItems = new Table('order_items', $metadata,
 
 > `Table` 构造时自动登记到 `MetaData`，与 PyBatis 行为一致。
 
+**列的访问方式**：列可以直接挂在表对象上。
+
+```php
+$products->name          // 列引用（推荐）
+$products->c->name       // 等价写法，保留以对齐 PyBatis 的 users.c.name
+$products->name->eq('手机')   // 直接参与条件拼装
+```
+
+> 表自身的属性已改为取值器，避免遮蔽同名列：
+> `$products->getName()`（表名）、`$products->getAlias()`（别名）、`$products->getMetadata()`（元数据）。
+> 访问不存在的列会直接抛出 `HbatisException`（`表 products 没有列 "xxx"`），而不是等到 SQL 执行才报错。
+
 ### 数据类型速查
 
 | 类别 | 类型 | 适用场景 |
@@ -214,7 +226,7 @@ $conn->execute(insert($users)->values([
 
 // INSERT ... SELECT
 $conn->execute(insert($archived)->select(
-    select($users)->where($users->c->active->eq(false))
+    select($users)->where($users->active->eq(false))
 ));
 
 // UPSERT（PostgreSQL / SQLite：ON CONFLICT；MySQL：ON DUPLICATE KEY）
@@ -223,7 +235,7 @@ $stmt->on_conflict_do_update(['id'], ['name']);
 $conn->execute($stmt);
 
 // RETURNING
-$stmt = insert($users)->values(['name' => '回写'])->returning($users->c->id);
+$stmt = insert($users)->values(['name' => '回写'])->returning($users->id);
 ```
 
 ### 删（DELETE）
@@ -231,11 +243,11 @@ $stmt = insert($users)->values(['name' => '回写'])->returning($users->c->id);
 ```php
 use function Hbatis\delete;
 
-$conn->execute(delete($users)->where($users->c->id->eq(5)));
+$conn->execute(delete($users)->where($users->id->eq(5)));
 $conn->execute(
     delete($users)
-        ->where($users->c->active->eq(false))
-        ->where($users->c->createdAt->lt('2020-01-01'))
+        ->where($users->active->eq(false))
+        ->where($users->createdAt->lt('2020-01-01'))
 );
 ```
 
@@ -246,13 +258,13 @@ use function Hbatis\update;
 
 $conn->execute(
     update($users)
-        ->where($users->c->id->eq(1))
+        ->where($users->id->eq(1))
         ->values(['name' => '张三丰'])
 );
 
 $conn->execute(
     update($users)
-        ->where($users->c->email->eq('old@example.com'))
+        ->where($users->email->eq('old@example.com'))
         ->values(['name' => '新名', 'active' => false])
 );
 ```
@@ -264,23 +276,33 @@ $conn->execute(
 ```php
 use function Hbatis\select;
 
-$stmt = select($users)->where($users->c->active->eq(true));
-$stmt = select($users)->order_by($users->c->createdAt->desc(), $users->c->id->asc());
+$stmt = select($users)->where($users->active->eq(true));
+$stmt = select($users)->order_by($users->createdAt->desc(), $users->id->asc());
 $stmt = select($users)->limit(10)->offset(20);
-$stmt = select($users->c->city)->distinct();
-$stmt = select($users)->group_by($users->c->city)->having($users->c->id->count()->gt(5));
+$stmt = select($users->city)->distinct();
+$stmt = select($users)->group_by($users->city)->having($users->id->count()->gt(5));
 
 // 子查询
-$sub = select(func('max', $orders->c->total));
-$stmt = select($orders)->where($orders->c->total->eq($sub));
+$sub = select(func('max', $orders->total));
+$stmt = select($orders)->where($orders->total->eq($sub));
 
 // UNION / CTE
-$stmt = select($users->c->email)->union(select($addresses->c->email));
+$stmt = select($users->email)->union(select($addresses->email));
 $stmt = select($users)->cte('recent', $recentQuery);
 ```
 
 > **PHP 适配**：PHP 不支持运算符重载，因此比较运算使用显式方法
 > （`->eq()` / `->gt()` / `->like()` …），详见[与 PyBatis 用法对照](#与-pybatis-用法对照)。
+
+**FROM 的确定规则**
+
+| 写法 | FROM | 说明 |
+| --- | --- | --- |
+| `select($users)` | `users` | 选该表全部列，自动补 FROM |
+| `select($users->name)` | `users` | 列都来自同一张表时自动推断 FROM |
+| `select($users->name, $addresses->city)` | 不推断 | 跨表来源，必须显式 `select_from()` |
+| `select($users->name)->select_from($users)` | `users` | 显式指定；与自动推断重复时会去重，不会变成 `FROM users, users` |
+| `select($users->name)->select_from($sub)` | `$sub` | 子查询做 FROM |
 
 ---
 
@@ -302,16 +324,16 @@ $stmt = select($users)->cte('recent', $recentQuery);
 use function Hbatis\{and_, or_, not_};
 
 $stmt = select($users)->where(
-    ClauseList::of($users->c->age->ge(18))
-        ->and($users->c->active->eq(true))
+    ClauseList::of($users->age->ge(18))
+        ->and($users->active->eq(true))
 );
 
 $stmt = select($users)->where(
-    ClauseList::of($users->c->city->eq('深圳'))
-        ->or($users->c->city->eq('广州'))
+    ClauseList::of($users->city->eq('深圳'))
+        ->or($users->city->eq('广州'))
 );
 
-$stmt = select($users)->where(not_($users->c->name->eq('张三')));
+$stmt = select($users)->where(not_($users->name->eq('张三')));
 ```
 
 ---
@@ -320,24 +342,24 @@ $stmt = select($users)->where(not_($users->c->name->eq('张三')));
 
 ```php
 // INNER JOIN
-$stmt = select($users->c->name, $addresses->c->city)
+$stmt = select($users->name, $addresses->city)
     ->select_from($users)
-    ->join($addresses, $addresses->c->user_id->eq($users->c->id));
+    ->join($addresses, $addresses->user_id->eq($users->id));
 
 // LEFT OUTER JOIN
-$stmt = select($users->c->name, $addresses->c->city)
+$stmt = select($users->name, $addresses->city)
     ->select_from($users)
-    ->outerjoin($addresses, $addresses->c->user_id->eq($users->c->id));
+    ->outerjoin($addresses, $addresses->user_id->eq($users->id));
 
 // 多表链式 JOIN
 $stmt = select($orders)
-    ->join($users, $users->c->id->eq($orders->c->user_id))
-    ->join($addresses, $addresses->c->user_id->eq($users->c->id));
+    ->join($users, $users->id->eq($orders->user_id))
+    ->join($addresses, $addresses->user_id->eq($users->id));
 
 // 自连接
 $managers = $employees->alias('managers');
-$stmt = select($employees->c->name->label('emp'), $managers->c->name->label('mgr'))
-    ->join($managers, $managers->c->id->eq($employees->c->manager_id));
+$stmt = select($employees->name->label('emp'), $managers->name->label('mgr'))
+    ->join($managers, $managers->id->eq($employees->manager_id));
 ```
 
 ---
@@ -352,14 +374,14 @@ $stmt = select($employees->c->name->label('emp'), $managers->c->name->label('mgr
 use Hbatis\Sql\Window;
 
 $window = Window::of()
-    ->partition_by($sales->c->dept)
-    ->order_by($sales->c->amount->desc())
+    ->partition_by($sales->dept)
+    ->order_by($sales->amount->desc())
     ->frame('ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW');
 
 $stmt = select(
-    $sales->c->dept,
-    $sales->c->amount->sum()->over($window)->label('running_total'),
-    $sales->c->id->row_number()->over(Window::of()->order_by($sales->c->amount->desc()))->label('rn'),
+    $sales->dept,
+    $sales->amount->sum()->over($window)->label('running_total'),
+    $sales->id->row_number()->over(Window::of()->order_by($sales->amount->desc()))->label('rn'),
 )->select_from($sales);
 ```
 
@@ -369,15 +391,15 @@ $stmt = select(
 
 ```php
 // 按 year 透视 amount：每个分类生成一列
-$stmt = select($sales->c->dept)
+$stmt = select($sales->dept)
     ->select_from($sales)
-    ->group_by($sales->c->dept)
-    ->pivot($sales->c->amount, [2024, 2025], 'SUM', $sales->c->year);
+    ->group_by($sales->dept)
+    ->pivot($sales->amount, [2024, 2025], 'SUM', $sales->year);
 
 // 把 q1 / q2 两列展开为 (metric, val) 行
-$stmt = select($wide->c->label)
+$stmt = select($wide->label)
     ->select_from($wide)
-    ->unpivot([$wide->c->label], [$wide->c->q1, $wide->c->q2], 'metric', 'val');
+    ->unpivot([$wide->label], [$wide->q1, $wide->q2], 'metric', 'val');
 ```
 
 > 未命中的分类取值为 `NULL`（与原生 PIVOT 一致），需要 0 值时自行 `coalesce()`。UNPIVOT 的待展开列必须类型一致。
@@ -396,9 +418,9 @@ $tree = select_from($employees)->cte_recursive('emp_tree', $anchor->union_all($r
 
 ```php
 update($orders)->set_case('status', [
-    [$orders->c->amount->gt(1000), 'big'],
-    [$orders->c->amount->gt(500), 'mid'],
-], 'small')->where($orders->c->year->eq(2024));
+    [$orders->amount->gt(1000), 'big'],
+    [$orders->amount->gt(500), 'mid'],
+], 'small')->where($orders->year->eq(2024));
 ```
 
 ---
@@ -1003,13 +1025,13 @@ $session->refresh($user);
 
 | PyBatis（Python） | hbatis（PHP） | 说明 |
 | --- | --- | --- |
-| `users.c.id` | `$users->c->id` | 列访问器一致 |
-| `users.c.id == 5` | `$users->c->id->eq(5)` | **PHP 无法重载 `==`**，改用显式方法 |
-| `users.c.name.like("%x%")` | `$users->c->name->like('%x%')` | 方法名一致 |
+| `users.c.id` | `$users->id` | 列访问器一致 |
+| `users.c.id == 5` | `$users->id->eq(5)` | **PHP 无法重载 `==`**，改用显式方法 |
+| `users.c.name.like("%x%")` | `$users->name->like('%x%')` | 方法名一致 |
 | `and_(a, b)` / `or_(a, b)` | `and_(a, b)` / `or_(a, b)` | 全局函数一致 |
 | `not_(a)` | `not_($a)` | 一致 |
-| `func.count(users.c.id)` | `func('count', $users->c->id)` | PHP 无关键字参数，取函数名 + 变参 |
-| `select(users.c.id)` | `select($users->c->id)` | 一致 |
+| `func.count(users.c.id)` | `func('count', $users->id)` | PHP 无关键字参数，取函数名 + 变参 |
+| `select(users.c.id)` | `select($users->id)` | 一致 |
 | `select(users)` | `select($users)` | 选择表全部列 |
 | `insert(users).values(...)` | `insert($users)->values([...])` | 值用关联数组 |
 | `update(users).where(...).values(...)` | `update($users)->where(...)->values([...])` | 一致 |

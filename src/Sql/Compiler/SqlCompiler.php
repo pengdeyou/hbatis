@@ -141,6 +141,13 @@ class SqlCompiler
                 fn (FromClause $f) => $this->compile_from($f),
                 $select->froms
             ));
+        } else {
+            // 没写 select_from 时，从选择列推断唯一来源表：
+            // select($users->name) → SELECT "users"."name" FROM "users"
+            $inferred = $this->infer_from($select);
+            if ($inferred !== null) {
+                $sql .= ' FROM ' . $this->compile_from($inferred);
+            }
         }
         foreach ($select->joins as $join) {
             $sql .= ' ' . $this->compile_join($join);
@@ -158,6 +165,32 @@ class SqlCompiler
             $sql .= ' HAVING ' . $this->compile_clause_list($select->having);
         }
         return $sql;
+    }
+
+    /**
+     * 从选择列推断 FROM。
+     *
+     * <p>所有列都属于同一张表时自动补 FROM；跨表（多来源）无法推断，返回 null，
+     * 由调用方显式 {@code select_from()}。</p>
+     */
+    private function infer_from(Select $select): ?FromClause
+    {
+        $table = null;
+        foreach ($select->columns as $column) {
+            if (!$column instanceof ColumnRef) {
+                continue; // 函数 / 字面量等不参与推断
+            }
+            $owner = $column->getTable();
+            if ($owner === null) {
+                continue;
+            }
+            if ($table === null) {
+                $table = $owner;
+            } elseif ($table !== $owner) {
+                return null;
+            }
+        }
+        return $table === null ? null : FromClause::of($table);
     }
 
     /** ORDER BY + LIMIT。 */
@@ -256,7 +289,7 @@ class SqlCompiler
                 . ($from->alias !== null ? ' ' . $this->dialect->quoteIdentifier($from->alias) : '');
         }
         $table = $from->source;
-        $name = $this->dialect->quoteIdentifier($table->name);
+        $name = $this->dialect->quoteIdentifier($table->getName());
         if ($from->alias !== null) {
             $name .= ' ' . $this->dialect->quoteIdentifier($from->alias);
         }
@@ -276,7 +309,7 @@ class SqlCompiler
 
     private function compile_insert(Insert $insert): string
     {
-        $sql = 'INSERT INTO ' . $this->dialect->quoteIdentifier($insert->table->name);
+        $sql = 'INSERT INTO ' . $this->dialect->quoteIdentifier($insert->table->getName());
         $columns = array_keys($insert->rows[0] ?? []);
         if ($insert->columns !== []) {
             $columns = $insert->columns;
@@ -321,7 +354,7 @@ class SqlCompiler
 
     private function compile_upsert_suffix(Insert $insert): string
     {
-        $table = $this->dialect->quoteIdentifier($insert->table->name);
+        $table = $this->dialect->quoteIdentifier($insert->table->getName());
         $updateColumns = $insert->updateColumns;
         if ($updateColumns === []) {
             $updateColumns = array_values(array_diff(
@@ -363,8 +396,8 @@ class SqlCompiler
         if ($update->sets === []) {
             throw new HbatisException('UPDATE 至少需要一个 SET 子句');
         }
-        $this->require_dml_guard($update->where, 'UPDATE', $update->table->name);
-        $sql = 'UPDATE ' . $this->dialect->quoteIdentifier($update->table->name) . ' SET ';
+        $this->require_dml_guard($update->where, 'UPDATE', $update->table->getName());
+        $sql = 'UPDATE ' . $this->dialect->quoteIdentifier($update->table->getName()) . ' SET ';
         $sets = [];
         foreach ($update->sets as $column => $value) {
             $sets[] = $this->dialect->quoteIdentifier((string) $column) . ' = '
@@ -385,8 +418,8 @@ class SqlCompiler
 
     private function compile_delete(Delete $delete): string
     {
-        $this->require_dml_guard($delete->where, 'DELETE', $delete->table->name);
-        $sql = 'DELETE FROM ' . $this->dialect->quoteIdentifier($delete->table->name);
+        $this->require_dml_guard($delete->where, 'DELETE', $delete->table->getName());
+        $sql = 'DELETE FROM ' . $this->dialect->quoteIdentifier($delete->table->getName());
         if ($delete->where !== null && !$delete->where->isEmpty()) {
             $sql .= ' WHERE ' . $this->compile_clause_list($delete->where);
         }
@@ -444,7 +477,7 @@ class SqlCompiler
         $sql = $this->dialect->quoteIdentifier($ref->getName());
         $table = $ref->getTable();
         if ($table !== null) {
-            $prefix = $table->alias ?? $table->name;
+            $prefix = $table->getAlias() ?? $table->getName();
             $sql = $this->dialect->quoteIdentifier($prefix) . '.' . $sql;
         }
         if ($ref->getLabel() !== null) {

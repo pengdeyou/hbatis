@@ -292,7 +292,7 @@ class CoreTest extends Fixtures
     {
         $this->assertTrue($this->metadata->find('users') !== null);
         $reflected = $this->metadata->reflect($this->engine, 'users');
-        $this->assertSame('users', $reflected->name);
+        $this->assertSame('users', $reflected->getName());
         $this->assertContains('name', $reflected->getColumnNames());
 
         $this->metadata->drop_all($this->engine);

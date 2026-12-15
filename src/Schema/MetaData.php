@@ -20,7 +20,7 @@ class MetaData
     /** 追加表。 */
     public function add_table(Table $table): self
     {
-        $this->tables[$table->name] = $table;
+        $this->tables[$table->getName()] = $table;
         return $this;
     }
 
@@ -47,21 +47,21 @@ class MetaData
         $visited = [];
 
         $visit = function (Table $table) use (&$visit, &$sorted, &$visiting, &$visited): void {
-            if (isset($visited[$table->name])) {
+            if (isset($visited[$table->getName()])) {
                 return;
             }
-            if (isset($visiting[$table->name])) {
-                throw new HbatisException('外键存在循环引用：' . $table->name);
+            if (isset($visiting[$table->getName()])) {
+                throw new HbatisException('外键存在循环引用：' . $table->getName());
             }
-            $visiting[$table->name] = true;
+            $visiting[$table->getName()] = true;
             foreach ($table->getForeignKeys() as $foreignKey) {
                 $parent = $this->tables[$foreignKey->targetTable] ?? null;
                 if ($parent !== null && $parent !== $table) {
                     $visit($parent);
                 }
             }
-            unset($visiting[$table->name]);
-            $visited[$table->name] = true;
+            unset($visiting[$table->getName()]);
+            $visited[$table->getName()] = true;
             $sorted[] = $table;
         };
 
@@ -84,7 +84,7 @@ class MetaData
     {
         $builder = new DdlBuilder($engine->getDialect());
         foreach ($this->sorted_tables() as $table) {
-            if (!$force && $this->table_exists($engine, $table->name)) {
+            if (!$force && $this->table_exists($engine, $table->getName())) {
                 continue;
             }
             $engine->execute(new \Hbatis\Sql\Literal($builder->create_table($table)));

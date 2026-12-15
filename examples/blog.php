@@ -161,7 +161,7 @@ $authors = new Hbatis\Schema\Table(
     SchemaColumn::make('name', new StringType(80)),
 );
 $result = $connection->execute(
-    select($authors)->where($authors->c->name->contains('莫'))
+    select($authors)->where($authors->name->contains('莫'))
 );
 foreach ($result->objects() as $row) {
     echo "核心层查询：{$row->id} {$row->name}\n";
