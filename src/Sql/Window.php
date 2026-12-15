@@ -9,8 +9,8 @@ namespace Hbatis\Sql;
  *
  * <pre>{@code
  * $window = Window::of()
- *     ->partition_by($users->c->dept_id)
- *     ->order_by($users->c->salary->desc())
+ *     ->partitionBy($users->c->dept_id)
+ *     ->orderBy($users->c->salary->desc())
  *     ->frame('ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW');
  *
  * $users->c->salary->sum()->over($window);
@@ -32,7 +32,13 @@ class Window implements SqlElement
     }
 
     /** PARTITION BY。 */
-    public function partition_by(SqlElement ...$expressions): self
+    /** @deprecated 用 {@see partitionBy()} 代替。 */
+    public function partition_by(mixed ...$args): self
+    {
+        return $this->partitionBy(...$args);
+    }
+
+    public function partitionBy(SqlElement ...$expressions): self
     {
         $copy = clone $this;
         foreach ($expressions as $expression) {
@@ -42,7 +48,13 @@ class Window implements SqlElement
     }
 
     /** ORDER BY（窗口内排序）。 */
-    public function order_by(OrderByElement|SqlElement ...$expressions): self
+    /** @deprecated 用 {@see orderBy()} 代替。 */
+    public function order_by(mixed ...$args): self
+    {
+        return $this->orderBy(...$args);
+    }
+
+    public function orderBy(OrderByElement|SqlElement ...$expressions): self
     {
         $copy = clone $this;
         foreach ($expressions as $expression) {

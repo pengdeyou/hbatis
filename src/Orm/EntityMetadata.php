@@ -155,7 +155,13 @@ class EntityMetadata
      *
      * @return array<string, Table>
      */
-    public function physical_tables(): array
+    /** @deprecated 用 {@see physicalTables()} 代替。 */
+    public function physical_tables(mixed ...$args): array
+    {
+        return $this->physicalTables(...$args);
+    }
+
+    public function physicalTables(): array
     {
         $tables = [];
         $build = static function (string $name, array $columns, bool $isRoot, ?string $rootTable): Table {
@@ -178,7 +184,7 @@ class EntityMetadata
                     $column->default,
                 );
                 $schemaColumn->foreignKey = $foreignKey;
-                $table->append_column($schemaColumn);
+                $table->appendColumn($schemaColumn);
             }
             return $table;
         };

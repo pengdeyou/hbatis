@@ -54,7 +54,7 @@ class MetadataRegistry
         $tableAttribute = $reflection->getAttributes(Table::class)[0] ?? null;
         $tableName = $tableAttribute !== null
             ? $tableAttribute->newInstance()->name
-            : $this->snake_case($reflection->getShortName());
+            : $this->snakeCase($reflection->getShortName());
 
         // ---- 继承解析：找到最顶层的实体祖先 ----
         $rootClass = null;
@@ -82,7 +82,7 @@ class MetadataRegistry
         $rootTableName = $isInheritedEntity
             ? (($rootTableAttr = $rootReflection->getAttributes(Table::class)[0] ?? null) !== null
                 ? $rootTableAttr->newInstance()->name
-                : $this->snake_case($rootReflection->getShortName()))
+                : $this->snakeCase($rootReflection->getShortName()))
             : $tableName;
 
         if ($inheritanceStrategy === 'SINGLE_TABLE' && $isInheritedEntity) {
@@ -199,7 +199,7 @@ class MetadataRegistry
 
             $instance = $columnAttribute !== null ? $columnAttribute->newInstance() : new Column();
             $isPrimaryKey = $idAttribute !== null || $instance->autoincrement;
-            $columnName = $instance->name ?? $this->snake_case($name);
+            $columnName = $instance->name ?? $this->snakeCase($name);
             $isAudit = $createdAtAttribute !== null || $updatedAtAttribute !== null;
             $type = $this->resolve_type($instance, $property, $isAudit, $versionAttribute !== null);
             $columns[$name] = new ColumnMetadata(
@@ -275,7 +275,13 @@ class MetadataRegistry
     }
 
     /** 取实体元数据（未注册则先注册）。 */
-    public function metadata_for(string $entityClass): EntityMetadata
+    /** @deprecated 用 {@see metadataFor()} 代替。 */
+    public function metadata_for(mixed ...$args): EntityMetadata
+    {
+        return $this->metadataFor(...$args);
+    }
+
+    public function metadataFor(string $entityClass): EntityMetadata
     {
         return $this->register($entityClass);
     }
@@ -286,7 +292,13 @@ class MetadataRegistry
      *
      * @return class-string|null
      */
-    public function discriminator_class(string $rootClass, string $value): ?string
+    /** @deprecated 用 {@see discriminatorClass()} 代替。 */
+    public function discriminator_class(mixed ...$args): ?string
+    {
+        return $this->discriminatorClass(...$args);
+    }
+
+    public function discriminatorClass(string $rootClass, string $value): ?string
     {
         foreach ($this->entities() as $entity) {
             if ($entity->rootEntityClass === $rootClass
@@ -366,7 +378,13 @@ class MetadataRegistry
     }
 
     /** 驼峰转下划线。 */
-    public function snake_case(string $name): string
+    /** @deprecated 用 {@see snakeCase()} 代替。 */
+    public function snake_case(mixed ...$args): string
+    {
+        return $this->snakeCase(...$args);
+    }
+
+    public function snakeCase(string $name): string
     {
         $converted = preg_replace('/(?<!^)[A-Z]/', '_$0', $name) ?? $name;
         return strtolower($converted);

@@ -22,12 +22,14 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 use function Hbatis\insert;
 use function Hbatis\select;
+use PHPUnit\Framework\Attributes\Group;
 
 /**
  * 多方言集成测试：MySQL / PostgreSQL / SQLite 真实数据库。
  *
  * <p>数据库不可用时自动跳过，保证没有这些服务的机器上构建依旧通过。</p>
  */
+#[Group('integration')]
 class MultiDialectIT extends \PHPUnit\Framework\TestCase
 {
     /** @return array<string, array{url: string, user: ?string, password: ?string, dialect: string}> */
@@ -96,8 +98,8 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
             SchemaColumn::make('balance', new NumericType(10, 2)),
             SchemaColumn::make('active', new BooleanType(), ['default' => true]),
         );
-        $metadata->drop_all($engine);
-        $metadata->create_all($engine);
+        $metadata->dropAll($engine);
+        $metadata->createAll($engine);
 
         $result = $engine->execute(insert($users)->values([
             'name' => '张三',
@@ -136,17 +138,17 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
         $factory = SessionFactory::builder()->engine($engine)->registry($registry)->build();
 
         $metadata = new MetaData();
-        $metadata->add_table(new \Hbatis\Schema\Table(
+        $metadata->addTable(new \Hbatis\Schema\Table(
             'it_orm_users',
             $metadata,
             SchemaColumn::make('id', new IntegerType(), ['primary_key' => true, 'autoincrement' => true]),
             SchemaColumn::make('name', new StringType(50)),
             SchemaColumn::make('balance', new NumericType(10, 2)),
         ));
-        $metadata->drop_all($engine);
-        $metadata->create_all($engine);
+        $metadata->dropAll($engine);
+        $metadata->createAll($engine);
 
-        $session = $factory->open_session();
+        $session = $factory->openSession();
         $user = new ItUser();
         $user->name = '王五';
         $user->balance = '10.20';
@@ -154,7 +156,7 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
         $session->commit();
         $this->assertNotNull($user->id);
 
-        $session2 = $factory->open_session();
+        $session2 = $factory->openSession();
         $found = $session2->get(ItUser::class, $user->id);
         $this->assertNotNull($found);
         $this->assertSame('王五', $found->name);
@@ -176,7 +178,7 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
         $factory = SessionFactory::builder()->engine($engine)->registry($registry)->build();
 
         $metadata = new MetaData();
-        $metadata->add_table(new \Hbatis\Schema\Table(
+        $metadata->addTable(new \Hbatis\Schema\Table(
             'it_bulk_users',
             $metadata,
             SchemaColumn::make('id', new IntegerType(), ['primary_key' => true, 'autoincrement' => true]),
@@ -184,13 +186,13 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
             SchemaColumn::make('balance', new NumericType(10, 2)),
             SchemaColumn::make('age', new IntegerType()),
         ));
-        $metadata->drop_all($engine);
-        $metadata->create_all($engine);
+        $metadata->dropAll($engine);
+        $metadata->createAll($engine);
 
-        $session = $factory->open_session();
+        $session = $factory->openSession();
 
         // 批量插入（多值 INSERT）
-        $affected = $session->bulk_insert(ItBulkUser::class, [
+        $affected = $session->bulkInsert(ItBulkUser::class, [
             ['name' => '批量一', 'balance' => '10.20', 'age' => 20],
             ['name' => '批量二', 'balance' => '20.30', 'age' => 30],
             ['name' => '批量三', 'balance' => '30.40', 'age' => 40],
@@ -198,7 +200,7 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
         $this->assertSame(3, $affected);
 
         // 批量插入并回填主键
-        $ids = $session->bulk_insert_with_ids(ItBulkUser::class, [
+        $ids = $session->bulkInsertWithIds(ItBulkUser::class, [
             ['name' => '回填一', 'balance' => '1.00', 'age' => 1],
             ['name' => '回填二', 'balance' => '2.00', 'age' => 2],
         ]);
@@ -208,20 +210,20 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
         $this->assertNotSame($ids[0], $ids[1]);
 
         // 批量更新（CASE WHEN；PostgreSQL 需显式类型转换，此处覆盖整型与数值列）
-        $updated = $session->bulk_update(ItBulkUser::class, [
+        $updated = $session->bulkUpdate(ItBulkUser::class, [
             ['id' => $ids[0], 'name' => '改名一', 'age' => 111],
             ['id' => $ids[1], 'name' => '改名二', 'age' => 222],
         ]);
         $this->assertSame(2, $updated);
 
         $rows = $session->query(ItBulkUser::class)
-            ->filter_by(['name' => '改名一'])
+            ->filterBy(['name' => '改名一'])
             ->all();
         $this->assertCount(1, $rows);
         $this->assertSame(111, $rows[0]->age);
         $this->assertSame('改名一', $rows[0]->name);
 
-        $rows2 = $session->query(ItBulkUser::class)->filter_by(['name' => '改名二'])->all();
+        $rows2 = $session->query(ItBulkUser::class)->filterBy(['name' => '改名二'])->all();
         $this->assertSame(222, $rows2[0]->age);
 
         // 原始插入的三行仍在
@@ -251,8 +253,8 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
             SchemaColumn::make('name', new StringType(50)),
             SchemaColumn::make('age', new IntegerType()),
         );
-        $metadata->drop_all($engine);
-        $metadata->create_all($engine);
+        $metadata->dropAll($engine);
+        $metadata->createAll($engine);
 
         $engine->execute(insert($users)->values([
             ['name' => '甲', 'age' => 20],
@@ -260,20 +262,20 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
         ]));
 
         $update = (new \Hbatis\Sql\Update($users))
-            ->set_case('name', [
+            ->setCase('name', [
                 [$users->c->age->gt(30), '中年'],
             ], '青年')
             ->where($users->c->age->gt(0));
 
         $this->assertSame(2, $engine->execute($update)->rowCount());
 
-        $rows = $engine->execute(select($users)->order_by($users->c->id->asc()))->all();
+        $rows = $engine->execute(select($users)->orderBy($users->c->id->asc()))->all();
         $this->assertSame('青年', $rows[0]['name']);
         $this->assertSame('中年', $rows[1]['name']);
 
         // CASE WHEN 写回整型列：PostgreSQL 需显式 CAST（未定型参数会被推断为 text）
         $update2 = (new \Hbatis\Sql\Update($users))
-            ->set_case('age', [
+            ->setCase('age', [
                 [$users->c->name->eq('中年'), 99],
             ], 1)
             ->where($users->c->name->eq('中年'));
@@ -302,7 +304,7 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
         $factory = SessionFactory::builder()->engine($engine)->registry($registry)->build();
 
         $metadata = new MetaData();
-        $metadata->add_table(new \Hbatis\Schema\Table(
+        $metadata->addTable(new \Hbatis\Schema\Table(
             'it_bulk_entities',
             $metadata,
             SchemaColumn::make('id', new IntegerType(), ['primary_key' => true, 'autoincrement' => true]),
@@ -310,10 +312,10 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
             SchemaColumn::make('balance', new NumericType(10, 2)),
             SchemaColumn::make('age', new IntegerType()),
         ));
-        $metadata->drop_all($engine);
-        $metadata->create_all($engine);
+        $metadata->dropAll($engine);
+        $metadata->createAll($engine);
 
-        $session = $factory->open_session();
+        $session = $factory->openSession();
 
         // 批量保存三个新实体（无主键 → 插入，主键须回填）
         $entities = [];
@@ -324,7 +326,7 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
             $e->age = $i * 10;
             $entities[] = $e;
         }
-        $affected = $session->bulk_save($entities);
+        $affected = $session->bulkSave($entities);
         $this->assertSame(3, $affected);
 
         $ids = [];
@@ -341,17 +343,17 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
         $fresh->name = '新的';
         $fresh->balance = '9.99';
         $fresh->age = 99;
-        $affected2 = $session->bulk_save([$entities[0], $fresh]);
+        $affected2 = $session->bulkSave([$entities[0], $fresh]);
         $this->assertSame(2, $affected2);
 
-        $rows = $session->query(ItBulkEntity::class)->order_by('id')->all();
+        $rows = $session->query(ItBulkEntity::class)->orderBy('id')->all();
         $this->assertCount(4, $rows);
         $this->assertSame('改过的名字', $rows[0]->name);
         $this->assertSame(10, $rows[0]->age, '未改动的列应保持原值');
         $this->assertSame('新的', $rows[3]->name);
 
         // 批量删除
-        $removed = $session->bulk_remove([$entities[1], $entities[2]]);
+        $removed = $session->bulkRemove([$entities[1], $entities[2]]);
         $this->assertSame(2, $removed);
         $this->assertCount(2, $session->query(ItBulkEntity::class)->all());
 
@@ -376,14 +378,14 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
         }
 
         $metadata = new MetaData();
-        $metadata->add_table(new \Hbatis\Schema\Table(
+        $metadata->addTable(new \Hbatis\Schema\Table(
             'it_proc_items',
             $metadata,
             SchemaColumn::make('id', new IntegerType(), ['primary_key' => true, 'autoincrement' => true]),
             SchemaColumn::make('name', new StringType(50)),
         ));
-        $metadata->drop_all($engine);
-        $metadata->create_all($engine);
+        $metadata->dropAll($engine);
+        $metadata->createAll($engine);
 
         $connection = $engine->connect();
         $pdo = $connection->pdo();
@@ -430,7 +432,7 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
             $this->assertGreaterThan(0, $result->rowCount());
         }
         $rows = $engine->execute(
-            (new \Hbatis\Sql\Select())->select_from(new \Hbatis\Schema\Table('it_proc_items'))
+            (new \Hbatis\Sql\Select())->selectFrom(new \Hbatis\Schema\Table('it_proc_items'))
         )->all();
         $this->assertCount(1, $rows);
         $this->assertSame('来自存储过程', $rows[0]['name']);
@@ -463,19 +465,19 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
             return;
         }
         $metadata = new MetaData();
-        $metadata->add_table(new \Hbatis\Schema\Table(
+        $metadata->addTable(new \Hbatis\Schema\Table(
             'it_ddl_items',
             $metadata,
             SchemaColumn::make('id', new IntegerType(), ['primary_key' => true, 'autoincrement' => true]),
             SchemaColumn::make('name', new StringType(50)),
         ));
-        $metadata->drop_all($engine);
-        $metadata->create_all($engine);
-        $metadata->create_all($engine);   // 幂等：第二次应跳过
-        $this->assertTrue($metadata->table_exists($engine, 'it_ddl_items'));
+        $metadata->dropAll($engine);
+        $metadata->createAll($engine);
+        $metadata->createAll($engine);   // 幂等：第二次应跳过
+        $this->assertTrue($metadata->tableExists($engine, 'it_ddl_items'));
 
-        $metadata->drop_all($engine);
-        $this->assertFalse($metadata->table_exists($engine, 'it_ddl_items'));
+        $metadata->dropAll($engine);
+        $this->assertFalse($metadata->tableExists($engine, 'it_ddl_items'));
         $engine->dispose();
     }
 
@@ -495,14 +497,14 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
         }
 
         $metadata = new MetaData();
-        $metadata->add_table(new \Hbatis\Schema\Table(
+        $metadata->addTable(new \Hbatis\Schema\Table(
             'it_mig_users',
             $metadata,
             SchemaColumn::make('id', new IntegerType(), ['primary_key' => true, 'autoincrement' => true]),
             SchemaColumn::make('name', new StringType(50)),
         ));
-        $metadata->drop_all($engine);
-        $metadata->create_all($engine);
+        $metadata->dropAll($engine);
+        $metadata->createAll($engine);
 
         // 清掉可能残留的版本表，保证从零开始
         $engine->execute(new \Hbatis\Sql\Literal(
@@ -535,7 +537,7 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
         $engine->execute(new \Hbatis\Sql\Literal(
             'DROP TABLE IF EXISTS ' . $engine->getDialect()->quoteIdentifier('hbatis_schema_version')
         ));
-        $metadata->drop_all($engine);
+        $metadata->dropAll($engine);
         $engine->dispose();
     }
 

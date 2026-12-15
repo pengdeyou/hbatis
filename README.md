@@ -85,7 +85,7 @@ $users = new Table('users', $metadata,
 $engine = create_engine('sqlite:///:memory:');
 
 // 3. 建表（幂等：表 / 索引已存在会跳过，可反复执行）
-$metadata->create_all($engine);
+$metadata->createAll($engine);
 
 // 4. 写入
 $engine->begin(function ($conn) use ($users) {
@@ -167,9 +167,9 @@ $accounts = new Table('accounts', $metadata,
     Column::make('email', new StringType(120)),
     Column::make('age', new IntegerType()),
 );
-$accounts->add_unique_constraint(new UniqueConstraint(['email'], 'uq_accounts_email'));
-$accounts->add_check_constraint(new CheckConstraint('age >= 0', 'ck_accounts_age'));
-$accounts->add_index(Index::of('ix_accounts_email', ['email']));
+$accounts->addUniqueConstraint(new UniqueConstraint(['email'], 'uq_accounts_email'));
+$accounts->addCheckConstraint(new CheckConstraint('age >= 0', 'ck_accounts_age'));
+$accounts->addIndex(Index::of('ix_accounts_email', ['email']));
 
 // 复合主键
 $orderItems = new Table('order_items', $metadata,
@@ -231,7 +231,7 @@ $conn->execute(insert($archived)->select(
 
 // UPSERT（PostgreSQL / SQLite：ON CONFLICT；MySQL：ON DUPLICATE KEY）
 $stmt = insert($users)->values(['id' => 1, 'name' => '冲突']);
-$stmt->on_conflict_do_update(['id'], ['name']);
+$stmt->onConflictDoUpdate(['id'], ['name']);
 $conn->execute($stmt);
 
 // RETURNING
@@ -277,10 +277,10 @@ $conn->execute(
 use function Hbatis\select;
 
 $stmt = select($users)->where($users->active->eq(true));
-$stmt = select($users)->order_by($users->createdAt->desc(), $users->id->asc());
-$stmt = select($users)->limit(10)->offset(20);
+$stmt = select($users)->orderBy($users->createdAt->desc(), $users->id->asc());
+$stmt = select($users)->limit(10, 20);   // 等价于 limit(10)->offset(20)
 $stmt = select($users->city)->distinct();
-$stmt = select($users)->group_by($users->city)->having($users->id->count()->gt(5));
+$stmt = select($users)->groupBy($users->city)->having($users->id->count()->gt(5));
 
 // 子查询
 $sub = select(func('max', $orders->total));
@@ -301,8 +301,8 @@ $stmt = select($users)->cte('recent', $recentQuery);
 | `select($users)` | `users` | 选该表全部列，自动补 FROM |
 | `select($users->name)` | `users` | 列都来自同一张表时自动推断 FROM |
 | `select($users->name, $addresses->city)` | 不推断 | 跨表来源，必须显式 `select_from()` |
-| `select($users->name)->select_from($users)` | `users` | 显式指定；与自动推断重复时会去重，不会变成 `FROM users, users` |
-| `select($users->name)->select_from($sub)` | `$sub` | 子查询做 FROM |
+| `select($users->name)->selectFrom($users)` | `users` | 显式指定；与自动推断重复时会去重，不会变成 `FROM users, users` |
+| `select($users->name)->selectFrom($sub)` | `$sub` | 子查询做 FROM |
 
 ---
 
@@ -311,10 +311,10 @@ $stmt = select($users)->cte('recent', $recentQuery);
 | 类别 | 用法 |
 | --- | --- |
 | 比较 | `->eq(5)` `->ne(5)` `->gt(5)` `->ge(5)` `->lt(5)` `->le(5)` |
-| 模糊 | `->like('%x%')` `->contains('x')` `->starts_with('x')` `->ends_with('x')` |
-| 集合 | `->in([1,2,3])` `->not_in([1])` `->in($subQuery)` |
-| 区间 | `->between(1, 10)` `->not_between(1, 10)` |
-| 空值 | `->is_null()` `->is_not_null()` |
+| 模糊 | `->like('%x%')` `->contains('x')` `->startsWith('x')` `->endsWith('x')` |
+| 集合 | `->in([1,2,3])` `->notIn([1])` `->in($subQuery)` |
+| 区间 | `->between(1, 10)` `->notBetween(1, 10)` |
+| 空值 | `->isNull()` `->isNotNull()` |
 | 逻辑 | `ClauseList::of($a)->and($b)` / `->or($b)`；`not_($clause)` |
 | 聚合 | `->count()` `->sum()` `->avg()` `->min()` `->max()` |
 | 排序 | `->asc()` `->desc()` |
@@ -343,13 +343,13 @@ $stmt = select($users)->where(not_($users->name->eq('张三')));
 ```php
 // INNER JOIN
 $stmt = select($users->name, $addresses->city)
-    ->select_from($users)
+    ->selectFrom($users)
     ->join($addresses, $addresses->user_id->eq($users->id));
 
 // LEFT OUTER JOIN
 $stmt = select($users->name, $addresses->city)
-    ->select_from($users)
-    ->outerjoin($addresses, $addresses->user_id->eq($users->id));
+    ->selectFrom($users)
+    ->outerJoin($addresses, $addresses->user_id->eq($users->id));
 
 // 多表链式 JOIN
 $stmt = select($orders)
@@ -368,21 +368,21 @@ $stmt = select($employees->name->label('emp'), $managers->name->label('mgr'))
 
 ### 窗口函数
 
-`$列->row_number() / rank() / dense_rank() / lag() / lead() / ntile() / first_value() / last_value()` 返回函数调用，用 `->over(Window)` 附加窗口定义；聚合函数同样支持。
+`$列->rowNumber() / rank() / dense_rank() / lag() / lead() / ntile() / first_value() / last_value()` 返回函数调用，用 `->over(Window)` 附加窗口定义；聚合函数同样支持。
 
 ```php
 use Hbatis\Sql\Window;
 
 $window = Window::of()
-    ->partition_by($sales->dept)
-    ->order_by($sales->amount->desc())
+    ->partitionBy($sales->dept)
+    ->orderBy($sales->amount->desc())
     ->frame('ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW');
 
 $stmt = select(
     $sales->dept,
     $sales->amount->sum()->over($window)->label('running_total'),
-    $sales->id->row_number()->over(Window::of()->order_by($sales->amount->desc()))->label('rn'),
-)->select_from($sales);
+    $sales->id->rowNumber()->over(Window::of()->orderBy($sales->amount->desc()))->label('rn'),
+)->selectFrom($sales);
 ```
 
 ### PIVOT / UNPIVOT（可移植写法）
@@ -392,13 +392,13 @@ $stmt = select(
 ```php
 // 按 year 透视 amount：每个分类生成一列
 $stmt = select($sales->dept)
-    ->select_from($sales)
-    ->group_by($sales->dept)
+    ->selectFrom($sales)
+    ->groupBy($sales->dept)
     ->pivot($sales->amount, [2024, 2025], 'SUM', $sales->year);
 
 // 把 q1 / q2 两列展开为 (metric, val) 行
 $stmt = select($wide->label)
-    ->select_from($wide)
+    ->selectFrom($wide)
     ->unpivot([$wide->label], [$wide->q1, $wide->q2], 'metric', 'val');
 ```
 
@@ -407,7 +407,7 @@ $stmt = select($wide->label)
 ### 递归 CTE
 
 ```php
-$tree = select_from($employees)->cte_recursive('emp_tree', $anchor->union_all($recursive));
+$tree = select_from($employees)->cteRecursive('emp_tree', $anchor->unionAll($recursive));
 ```
 
 内部统一使用 `WITH RECURSIVE`，递归体中的 `UNION ALL` 会完整保留。
@@ -417,7 +417,7 @@ $tree = select_from($employees)->cte_recursive('emp_tree', $anchor->union_all($r
 一条 SQL 给不同行写不同值，条件与取值均走绑定参数：
 
 ```php
-update($orders)->set_case('status', [
+update($orders)->setCase('status', [
     [$orders->amount->gt(1000), 'big'],
     [$orders->amount->gt(500), 'mid'],
 ], 'small')->where($orders->year->eq(2024));
@@ -536,7 +536,7 @@ class OrderLine extends Model
     #[Column('qty')] public ?int $qty = null;
 }
 
-$line = $session->find_by_key(OrderLine::class, ['order_id' => 1, 'sku' => 'A-1']);
+$line = $session->findByKey(OrderLine::class, ['order_id' => 1, 'sku' => 'A-1']);
 ```
 
 > 关联关系（一对一 / 一对多 / 多对多）依赖单列外键唯一指向目标，不支持复合主键。
@@ -586,12 +586,12 @@ TenantContext::call(42, function () use ($session) {
 
 ### 拦截器
 
-实现 `AbstractSessionInterceptor` 覆写关心的钩子，通过工厂注册，也可用 `$session->add_interceptor()` 追加：
+实现 `AbstractSessionInterceptor` 覆写关心的钩子，通过工厂注册，也可用 `$session->addInterceptor()` 追加：
 
 ```php
 class AuditLog extends AbstractSessionInterceptor
 {
-    public function before_update(Session $session, object $entity): void { /* ... */ }
+    public function beforeUpdate(Session $session, object $entity): void { /* ... */ }
 }
 
 $factory = SessionFactory::builder()
@@ -628,8 +628,8 @@ class Manager extends Employee {
 }
 ```
 
-- `create_all()` 自动建根表（含鉴别器列）与各子表（主键为指向根表的外键）。
-- `create_all()` **幂等**：表或索引已存在就跳过，可反复执行；只负责建表，**不会修改已有表结构**（加列 / 改类型请用 ALTER）；`create_all($engine, force: true)` 可无视存在性检查强制重建。
+- `createAll()` 自动建根表（含鉴别器列）与各子表（主键为指向根表的外键）。
+- `createAll()` **幂等**：表或索引已存在就跳过，可反复执行；只负责建表，**不会修改已有表结构**（加列 / 改类型请用 ALTER）；`createAll($engine, force: true)` 可无视存在性检查强制重建。
 - 插入按「根表 → 子表」顺序，自增主键在根表生成后回填子表；删除按反序执行。
 - 更新按列所属物理表分组，只 UPDATE 变化列所在的表。
 - 查询子类自动 JOIN 根表并按鉴别器过滤，兄弟子类行不会混入。
@@ -663,9 +663,9 @@ class CreditPayment extends Payment {
 use Hbatis\Orm\SessionFactory;
 
 $factory = SessionFactory::builder()->engine($engine)->build();
-$factory->create_all();               // 按实体元数据建表
+$factory->createAll();               // 按实体元数据建表
 
-$session = $factory->open_session();
+$session = $factory->openSession();
 
 $session->add($user);                 // 入队（Unit of Work）
 $session->flush();                    // 立即写库，不提交
@@ -686,19 +686,19 @@ $session->close();
 
 ```php
 // 批量插入：同列集合的行合并成一条多值 INSERT
-$session->bulk_insert(User::class, [
+$session->bulkInsert(User::class, [
     ['name' => '张三', 'email' => 'a@example.com'],
     ['name' => '李四', 'email' => 'b@example.com'],
 ]);
 
 // 批量插入并回填自增主键（与入参同序）
-$ids = $session->bulk_insert_with_ids(User::class, [
+$ids = $session->bulkInsertWithIds(User::class, [
     ['name' => '张三'],
     ['name' => '李四'],
 ]);
 
 // 批量更新：按主键定位，多行合并成一条 CASE WHEN UPDATE
-$session->bulk_update(User::class, [
+$session->bulkUpdate(User::class, [
     ['id' => 1, 'name' => '王五'],
     ['id' => 2, 'name' => '赵六'],
 ]);
@@ -708,13 +708,13 @@ $session->bulk_update(User::class, [
 
 ```php
 // 批量保存：有主键的走批量更新，无主键的走批量插入
-$session->bulk_save([$existing, new User(['name' => '张三'])]);
+$session->bulkSave([$existing, new User(['name' => '张三'])]);
 
 // 批量保存并返回各实体主键（与入参同序）
-$ids = $session->bulk_save_and_get_ids([$a, $b]);
+$ids = $session->bulkSaveAndGetIds([$a, $b]);
 
 // 批量删除
-$session->bulk_remove([$a, $b]);
+$session->bulkRemove([$a, $b]);
 ```
 
 **行为说明**
@@ -896,9 +896,9 @@ $factory = SessionFactory::builder()
     ->shardResolver(fn ($value, $ids) => $ids[$value % count($ids)])
     ->build();
 
-$factory->create_all();          // 每个分片都会建表
+$factory->createAll();          // 每个分片都会建表
 
-$session = $factory->open_session();
+$session = $factory->openSession();
 $session->add($order);           // 按 user_id 落到对应分片
 $session->commit();
 
@@ -914,7 +914,7 @@ $rows = $session->query(Order::class)->all();   // 跨分片查询并合并结�
 | 列表读（`query()->all()`） | 条件里有分片键 → 只查该分片；没有 → 查全部分片并合并 |
 | 条件更新 / 删除 | 条件里有分片键 → 只作用于该分片；没有 → 作用于全部分片 |
 | 实体级批量（`bulk_save` / `bulk_remove`） | 按分片分组，同分片合成一条 SQL |
-| mapping 级批量（`bulk_insert` / `bulk_update`） | **必须先固定分片**：`forShard('s0')->bulk_insert(...)`，否则拒绝执行 |
+| mapping 级批量（`bulkInsert` / `bulkUpdate`） | **必须先固定分片**：`forShard('s0')->bulkInsert(...)`，否则拒绝执行 |
 
 **限制**
 
@@ -927,7 +927,7 @@ $rows = $session->query(Order::class)->all();   // 跨分片查询并合并结�
 
 ## 版本化迁移
 
-`create_all` 只负责建表，**改了实体结构不会改已有表**（加列 / 改类型要用迁移）。
+`createAll` 只负责建表，**改了实体结构不会改已有表**（加列 / 改类型要用迁移）。
 迁移提供版本登记、可审查脚本与破坏性变更保护。
 
 ```php
@@ -970,18 +970,18 @@ $runner->rollback();        // 回滚最近一次
 ```php
 // 条件查询
 $users = $session->query(User::class)
-    ->filter_by(['name' => '张三'])
-    ->order_by('age desc')
+    ->filterBy(['name' => '张三'])
+    ->orderBy('age desc')
     ->limit(10)
     ->all();
 
-$one  = $session->query(User::class)->filter_by(['name' => '张三'])->one();
+$one  = $session->query(User::class)->filterBy(['name' => '张三'])->one();
 $first = $session->query(User::class)->first();
 $count = $session->query(User::class)->count();
 
 // 批量更新 / 删除
-$session->query(User::class)->filter_by(['active' => false])->update(['active' => true]);
-$session->query(User::class)->filter_by(['active' => false])->delete();
+$session->query(User::class)->filterBy(['active' => false])->update(['active' => true]);
+$session->query(User::class)->filterBy(['active' => false])->delete();
 
 // 按主键取
 $user = $session->get(User::class, 1);
@@ -993,7 +993,7 @@ $authors = $session->query(Author::class)->with('posts')->all();
 $session->refresh($user);
 ```
 
-`Query` 门面方法一览：`where()` `filter_by()` `order_by()` `limit()` `offset()` `distinct()` `with()` `all()` `first()` `one()` `count()` `update()` `delete()`。
+`Query` 门面方法一览：`where()` `filterBy()` `orderBy()` `limit()` `offset()` `distinct()` `with()` `all()` `first()` `one()` `count()` `update()` `delete()`。
 
 **关系加载策略**
 
@@ -1001,7 +1001,7 @@ $session->refresh($user);
 | --- | --- | --- |
 | 懒加载（默认） | `$author->posts` | 首次访问时 1 次 |
 | 批量预加载 | `->with('posts')` | 1 次主查询 + 1 次 IN 查询 |
-| 手动 | `$session->load_relationships_batch($entities, 'posts')` | 1 次 IN 查询 |
+| 手动 | `$session->loadRelationshipsBatch($entities, 'posts')` | 1 次 IN 查询 |
 
 ---
 
@@ -1037,10 +1037,10 @@ $session->refresh($user);
 | `update(users).where(...).values(...)` | `update($users)->where(...)->values([...])` | 一致 |
 | `delete(users).where(...)` | `delete($users)->where(...)` | 一致 |
 | `engine.begin()` 上下文 | `$engine->begin(function ($conn) { ... })` | PHP 用回调代替 `with` |
-| `metadata.create_all(engine)` | `$metadata->create_all($engine)` | 一致 |
-| `Session(engine)` | `SessionFactory::builder()->engine($engine)->build()->open_session()` | PHP 无上下文管理器，用工厂 |
+| `metadata.create_all(engine)` | `$metadata->createAll($engine)` | 一致 |
+| `Session(engine)` | `SessionFactory::builder()->engine($engine)->build()->openSession()` | PHP 无上下文管理器，用工厂 |
 | `s.add(u)` / `s.commit()` | `$session->add($u)` / `$session->commit()` | 一致 |
-| `s.query(User).filter_by(...).one()` | `$session->query(User::class)->filter_by([...])->one()` | 一致 |
+| `s.query(User).filter_by(...).one()` | `$session->query(User::class)->filterBy([...])->one()` | 一致 |
 | `declarative_base()` | `extends Model` + `#[Entity]` | PHP 用属性代替装饰器 |
 
 ---
@@ -1097,11 +1097,16 @@ $engine->on(Event::INVALIDATE, fn (\PDO $pdo) => /* 丢弃失效连接 */);
 ## 测试
 
 ```bash
-vendor/bin/phpunit                    # 全部
-vendor/bin/phpunit --filter CoreTest  # 单个测试类
+composer test:unit      # 纯单元测试（190 项，零外部依赖，不跳过）
+composer test:all       # 全部（225 项，集成测试缺服务时自动跳过）
+vendor/bin/phpunit --filter CoreTest   # 单个测试类
 ```
 
-当前 **215 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
+> **外部服务都是可选的**：Redis / MySQL / PostgreSQL 都不在 `require` 里，
+> 集成测试连不上会自动跳过而不是失败。没有这些服务的机器上 `composer test:unit` 依然全绿。
+> 二级缓存默认用进程内 `ArrayCache`，用 Redis 才需要 `ext-redis` 扩展。
+
+当前 **225 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
 
 - `CoreTest` —— SQL 表达式语言：增删改查、条件组合、排序分页、聚合、JOIN、子查询、UNION、CTE、CASE、批量插入、UPSERT、事务回滚、反射
 - `CoreAdvancedTest` —— 窗口函数、PIVOT / UNPIVOT、递归 CTE、批量 CASE WHEN 更新、子查询内 UNION 保留

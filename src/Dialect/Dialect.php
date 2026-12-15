@@ -196,7 +196,7 @@ abstract class Dialect
             $sql .= ' UNIQUE';
         }
         if ($column->default !== null) {
-            $sql .= ' DEFAULT ' . $this->render_default_value($column->default, $column);
+            $sql .= ' DEFAULT ' . $this->renderDefaultValue($column->default, $column);
         }
         if ($column->serverDefault !== null) {
             $sql .= ' DEFAULT ' . $column->serverDefault;
@@ -205,7 +205,13 @@ abstract class Dialect
     }
 
     /** 默认值渲染。 */
-    public function render_default_value(mixed $value, ?Column $column = null): string
+    /** @deprecated 用 {@see renderDefaultValue()} 代替。 */
+    public function render_default_value(mixed ...$args): string
+    {
+        return $this->renderDefaultValue(...$args);
+    }
+
+    public function renderDefaultValue(mixed $value, ?Column $column = null): string
     {
         if ($column !== null && $column->type instanceof \Hbatis\Types\BooleanType) {
             // PostgreSQL / Oracle 的 BOOLEAN 不接受 1 / 0

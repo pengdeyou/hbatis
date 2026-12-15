@@ -41,71 +41,71 @@ class DdlTest extends TestCase
             Column::make('id', new IntegerType(), ['primary_key' => true, 'autoincrement' => true]),
             Column::make('name', new StringType(50)),
         );
-        $table->add_index(Index::of('idx_ddl_items_name', ['name']));
-        $schema->add_table($table);
+        $table->addIndex(Index::of('idx_ddl_items_name', ['name']));
+        $schema->addTable($table);
         return $schema;
     }
 
     public function testCreateAllIsIdempotent(): void
     {
         $schema = $this->schema();
-        $schema->create_all($this->engine);
+        $schema->createAll($this->engine);
         // 第二次不应报错
-        $schema->create_all($this->engine);
-        $this->assertTrue($schema->table_exists($this->engine, 'ddl_items'));
+        $schema->createAll($this->engine);
+        $this->assertTrue($schema->tableExists($this->engine, 'ddl_items'));
     }
 
     public function testCreateAllStillCreatesNewTables(): void
     {
         $schema = $this->schema();
-        $schema->create_all($this->engine);
+        $schema->createAll($this->engine);
 
         // 再加一张新表，重复执行应把新表建上
-        $schema->add_table(new Table(
+        $schema->addTable(new Table(
             'ddl_more',
             $schema,
             Column::make('id', new IntegerType(), ['primary_key' => true, 'autoincrement' => true]),
         ));
-        $schema->create_all($this->engine);
+        $schema->createAll($this->engine);
 
-        $this->assertTrue($schema->table_exists($this->engine, 'ddl_more'));
-        $this->assertTrue($schema->table_exists($this->engine, 'ddl_items'));
+        $this->assertTrue($schema->tableExists($this->engine, 'ddl_more'));
+        $this->assertTrue($schema->tableExists($this->engine, 'ddl_items'));
     }
 
     public function testCreateAllSkipsExistingIndexes(): void
     {
         $schema = $this->schema();
-        $schema->create_all($this->engine);
-        $this->assertTrue($schema->index_exists($this->engine, 'idx_ddl_items_name'));
+        $schema->createAll($this->engine);
+        $this->assertTrue($schema->indexExists($this->engine, 'idx_ddl_items_name'));
 
         // 重复建索引会报错，这里应被跳过
-        $schema->create_all($this->engine);
-        $this->assertTrue($schema->index_exists($this->engine, 'idx_ddl_items_name'));
+        $schema->createAll($this->engine);
+        $this->assertTrue($schema->indexExists($this->engine, 'idx_ddl_items_name'));
     }
 
     public function testForceCreateAllThrowsOnExistingTable(): void
     {
         $schema = $this->schema();
-        $schema->create_all($this->engine);
+        $schema->createAll($this->engine);
 
         $this->expectException(HbatisException::class);
-        $schema->create_all($this->engine, true);
+        $schema->createAll($this->engine, true);
     }
 
     public function testTableAndIndexExistenceReportsFalseForMissing(): void
     {
         $schema = $this->schema();
-        $this->assertFalse($schema->table_exists($this->engine, 'not_there'));
-        $this->assertFalse($schema->index_exists($this->engine, 'not_there_idx'));
+        $this->assertFalse($schema->tableExists($this->engine, 'not_there'));
+        $this->assertFalse($schema->indexExists($this->engine, 'not_there_idx'));
     }
 
     public function testDropAllIsIdempotent(): void
     {
         $schema = $this->schema();
-        $schema->create_all($this->engine);
-        $schema->drop_all($this->engine);
+        $schema->createAll($this->engine);
+        $schema->dropAll($this->engine);
         // 重复删除不应报错
-        $schema->drop_all($this->engine);
-        $this->assertFalse($schema->table_exists($this->engine, 'ddl_items'));
+        $schema->dropAll($this->engine);
+        $this->assertFalse($schema->tableExists($this->engine, 'ddl_items'));
     }
 }

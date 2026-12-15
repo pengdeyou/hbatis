@@ -12,7 +12,7 @@ use function Hbatis\select;
  * 表的列快捷访问与 FROM 推断。
  *
  * <p>覆盖 {@code $table->col} 快捷方式、{@code select($table)} 自动 FROM、
- * {@code select_from} 去重（避免 FROM a, a 自连接）、列推断 FROM。</p>
+ * {@code selectFrom} 去重（避免 FROM a, a 自连接）、列推断 FROM。</p>
  */
 class TableShortcutTest extends Fixtures
 {
@@ -81,7 +81,7 @@ class TableShortcutTest extends Fixtures
     public function testSelectFromSameSourceIsDeduplicated(): void
     {
         // 旧写法会产生 FROM "users", "users"（自连接）
-        $sql = $this->compile(select($this->users)->select_from($this->users));
+        $sql = $this->compile(select($this->users)->selectFrom($this->users));
         $this->assertSame(1, substr_count($sql, 'FROM'));
         $this->assertStringContainsString('FROM "users"', $sql);
     }
@@ -103,7 +103,7 @@ class TableShortcutTest extends Fixtures
     {
         $this->seedUsers();
         $rows = $this->engine->execute(
-            select($this->users)->where($this->users->active->eq(true))->order_by($this->users->age->desc())
+            select($this->users)->where($this->users->active->eq(true))->orderBy($this->users->age->desc())
         )->all();
 
         $this->assertCount(4, $rows);
@@ -114,10 +114,79 @@ class TableShortcutTest extends Fixtures
     {
         $sql = $this->compile(
             select($this->users->name, $this->addresses->city)
-                ->select_from($this->users)
+                ->selectFrom($this->users)
                 ->join($this->addresses, $this->addresses->user_id->eq($this->users->id))
         );
         $this->assertStringContainsString('INNER JOIN "addresses"', $sql);
         $this->assertStringContainsString('ON "addresses"."user_id" = "users"."id"', $sql);
+    }
+
+    public function testCamelCaseApiProducesSameSqlAsSnakeCase(): void
+    {
+        $camel = $this->compile(
+            select($this->users)
+                ->orderBy($this->users->age->desc(), $this->users->id->asc())
+                ->limit(10, 20)
+        );
+        $snake = $this->compile(
+            select($this->users)
+                ->order_by($this->users->age->desc(), $this->users->id->asc())
+                ->limit(10)
+                ->offset(20)
+        );
+        $this->assertSame($snake, $camel);
+        $this->assertStringContainsString('LIMIT 10 OFFSET 20', $camel);
+    }
+
+    public function testLimitWithoutOffsetAddsNoOffsetClause(): void
+    {
+        $sql = $this->compile(select($this->users)->limit(10));
+        $this->assertStringContainsString('LIMIT 10', $sql);
+        $this->assertStringNotContainsString('OFFSET', $sql);
+    }
+
+    public function testSnakeCaseAliasesStillWork(): void
+    {
+        // 老代码不因改名而失效
+        $this->assertSame(
+            $this->compile(select($this->users)->orderBy($this->users->age->desc())),
+            $this->compile(select($this->users)->order_by($this->users->age->desc()))
+        );
+        $this->assertSame(
+            $this->compile(select($this->users->name)),
+            $this->compile(select($this->users->c->name))
+        );
+        // outerjoin 与 outerJoin 大小写不敏感，同一个方法
+        $this->assertSame(
+            $this->compile(select($this->users)->outerJoin($this->addresses)),
+            $this->compile(select($this->users)->outerjoin($this->addresses))
+        );
+    }
+
+    public function testDeprecatedAliasesCoverDocumentedApi(): void
+    {
+        $aliases = [
+            'select_from' => 'selectFrom', 'order_by' => 'orderBy', 'group_by' => 'groupBy',
+            'filter_by' => 'filterBy', 'find_by_key' => 'findByKey', 'create_all' => 'createAll',
+            'drop_all' => 'dropAll', 'bulk_insert' => 'bulkInsert', 'bulk_update' => 'bulkUpdate',
+            'bulk_save' => 'bulkSave', 'bulk_remove' => 'bulkRemove',
+            'execute_read' => 'executeRead', 'read_connection' => 'readConnection',
+            'not_like' => 'notLike', 'is_null' => 'isNull', 'set_case' => 'setCase',
+        ];
+        $classes = [
+            \Hbatis\Sql\Select::class, \Hbatis\Orm\Query::class, \Hbatis\Orm\Session::class,
+            \Hbatis\Schema\MetaData::class, \Hbatis\Sql\ColumnRef::class, \Hbatis\Sql\Update::class,
+        ];
+        foreach ($aliases as $old => $new) {
+            $found = false;
+            foreach ($classes as $class) {
+                if (method_exists($class, $old)) {
+                    $found = true;
+                    $this->assertTrue(method_exists($class, $new), "{$class} 缺少 {$new}()");
+                    break;
+                }
+            }
+            $this->assertTrue($found, "没有类提供 {$old}()");
+        }
     }
 }

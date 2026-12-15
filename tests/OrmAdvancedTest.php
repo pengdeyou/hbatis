@@ -159,7 +159,7 @@ class OrmAdvancedTest extends TestCase
             ->engine($this->engine)
             ->registry($registry)
             ->build();
-        $this->factory->create_all();
+        $this->factory->createAll();
     }
 
     protected function tearDown(): void
@@ -170,7 +170,7 @@ class OrmAdvancedTest extends TestCase
 
     public function testCompositePrimaryKeyFindUpdateDelete(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $line = new AdvLine();
         $line->orderId = 1;
         $line->sku = 'A-1';
@@ -178,31 +178,31 @@ class OrmAdvancedTest extends TestCase
         $session->add($line);
         $session->commit();
 
-        $found = $session->find_by_key(AdvLine::class, ['orderId' => 1, 'sku' => 'A-1']);
+        $found = $session->findByKey(AdvLine::class, ['orderId' => 1, 'sku' => 'A-1']);
         $this->assertNotNull($found);
         $this->assertSame(5, $found->qty);
-        $this->assertSame($found, $session->find_by_key(AdvLine::class, ['order_id' => 1, 'sku' => 'A-1']));
+        $this->assertSame($found, $session->findByKey(AdvLine::class, ['order_id' => 1, 'sku' => 'A-1']));
 
         $found->qty = 9;
         $session->commit();
         $session->close();
 
-        $session2 = $this->factory->open_session();
-        $again = $session2->find_by_key(AdvLine::class, ['order_id' => 1, 'sku' => 'A-1']);
+        $session2 = $this->factory->openSession();
+        $again = $session2->findByKey(AdvLine::class, ['order_id' => 1, 'sku' => 'A-1']);
         $this->assertSame(9, $again->qty);
 
         $session2->delete($again);
         $session2->commit();
         $session2->close();
 
-        $session3 = $this->factory->open_session();
-        $this->assertNull($session3->find_by_key(AdvLine::class, ['order_id' => 1, 'sku' => 'A-1']));
+        $session3 = $this->factory->openSession();
+        $this->assertNull($session3->findByKey(AdvLine::class, ['order_id' => 1, 'sku' => 'A-1']));
         $session3->close();
     }
 
     public function testOptimisticLockRejectsStaleUpdate(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $doc = new AdvDoc();
         $doc->title = '初版';
         $session->add($doc);
@@ -210,8 +210,8 @@ class OrmAdvancedTest extends TestCase
         $this->assertSame(1, $doc->version);
         $session->close();
 
-        $s1 = $this->factory->open_session();
-        $s2 = $this->factory->open_session();
+        $s1 = $this->factory->openSession();
+        $s2 = $this->factory->openSession();
         $a = $s1->get(AdvDoc::class, $doc->id);
         $b = $s2->get(AdvDoc::class, $doc->id);
         $this->assertNotSame($a, $b);
@@ -230,14 +230,14 @@ class OrmAdvancedTest extends TestCase
         $s1->close();
         $s2->close();
 
-        $verify = $this->factory->open_session();
+        $verify = $this->factory->openSession();
         $this->assertSame('乙修改', $verify->get(AdvDoc::class, $doc->id)->title);
         $verify->close();
     }
 
     public function testSoftDeleteFiltersQueriesAndCanRestore(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         foreach (['甲', '乙'] as $name) {
             $item = new AdvSoftItem();
             $item->name = $name;
@@ -256,17 +256,17 @@ class OrmAdvancedTest extends TestCase
         $this->assertTrue($items[0]->deleted);
         $session->close();
 
-        $session2 = $this->factory->open_session();
+        $session2 = $this->factory->openSession();
         $deletedRow = $session2->execute(
-            (new \Hbatis\Sql\Select())->select_from(new \Hbatis\Schema\Table('adv_soft_items'))
+            (new \Hbatis\Sql\Select())->selectFrom(new \Hbatis\Schema\Table('adv_soft_items'))
         )->all();
         $this->assertCount(2, $deletedRow); // 物理行仍在
-        $found = $session2->find_by_key(AdvSoftItem::class, ['id' => $items[0]->id]);
+        $found = $session2->findByKey(AdvSoftItem::class, ['id' => $items[0]->id]);
         // find_by_key 走主键直接查，同样应用逻辑删除过滤
         $this->assertNull($found);
         $session2->close();
 
-        $session3 = $this->factory->open_session();
+        $session3 = $this->factory->openSession();
         $alive = $session3->query(AdvSoftItem::class)->all();
         $this->assertCount(1, $alive);
         $session3->close();
@@ -274,7 +274,7 @@ class OrmAdvancedTest extends TestCase
 
     public function testBulkQueryDeleteUsesSoftDelete(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         foreach (['甲', '乙'] as $name) {
             $item = new AdvSoftItem();
             $item->name = $name;
@@ -290,7 +290,7 @@ class OrmAdvancedTest extends TestCase
 
         $countSelect = (new \Hbatis\Sql\Select())
             ->select(new \Hbatis\Sql\FunctionCall('COUNT', [new \Hbatis\Sql\ColumnRef(null, '*')]))
-            ->select_from(new \Hbatis\Schema\Table('adv_soft_items'));
+            ->selectFrom(new \Hbatis\Schema\Table('adv_soft_items'));
         $total = $session->execute($countSelect)->scalar();
         $this->assertEquals(2, $total);
         $session->close();
@@ -298,7 +298,7 @@ class OrmAdvancedTest extends TestCase
 
     public function testAuditFieldsFilledOnInsertAndUpdate(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $audit = new AdvAudit();
         $audit->title = '初版';
         $session->add($audit);
@@ -314,7 +314,7 @@ class OrmAdvancedTest extends TestCase
             ->set('updated_at', '2000-01-01 00:00:00')
             ->where($auditTable->c->id->eq($audit->id)));
 
-        $session2 = $this->factory->open_session();
+        $session2 = $this->factory->openSession();
         $loaded = $session2->get(AdvAudit::class, $audit->id);
         $this->assertSame('2000-01-01 00:00:00', $loaded->updatedAt);
         $loaded->title = '改版';
@@ -333,9 +333,9 @@ class OrmAdvancedTest extends TestCase
             ->registry(new MetadataRegistry())
             ->interceptor($interceptor)
             ->build();
-        $factory->create_all();
+        $factory->createAll();
 
-        $session = $factory->open_session();
+        $session = $factory->openSession();
         $doc = new AdvDoc();
         $session->add($doc);          // before_insert 应设置默认标题
         $session->commit();
@@ -355,7 +355,7 @@ class OrmAdvancedTest extends TestCase
 
     public function testTenantIsolationAutoFillAndContextScope(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         foreach ([1 => '租户甲', 2 => '租户乙'] as $tenant => $title) {
             TenantContext::call($tenant, function () use ($session, $title): void {
                 $doc = new AdvTenantDoc();
@@ -383,7 +383,7 @@ class OrmAdvancedTest extends TestCase
 
         $all = $session->execute((new \Hbatis\Sql\Select())
             ->select(new \Hbatis\Sql\FunctionCall('COUNT', [new \Hbatis\Sql\ColumnRef(null, '*')]))
-            ->select_from(new \Hbatis\Schema\Table('adv_tenant_docs')))->scalar();
+            ->selectFrom(new \Hbatis\Schema\Table('adv_tenant_docs')))->scalar();
         $this->assertEquals(2, $all, '两个租户的行都应物理存在');
 
         TenantContext::set(2);

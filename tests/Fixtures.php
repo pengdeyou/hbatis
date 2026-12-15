@@ -54,7 +54,7 @@ abstract class Fixtures extends TestCase
             Column::make('amount', new NumericType(10, 2)),
         );
 
-        $this->metadata->create_all($this->engine);
+        $this->metadata->createAll($this->engine);
     }
 
     protected function tearDownDatabase(): void

@@ -89,7 +89,7 @@ class InheritanceTest extends TestCase
             ->engine($this->engine)
             ->registry(new MetadataRegistry())
             ->build();
-        $this->factory->create_all();
+        $this->factory->createAll();
     }
 
     protected function tearDown(): void
@@ -100,8 +100,8 @@ class InheritanceTest extends TestCase
     public function testMetadataParsesJoinedInheritance(): void
     {
         $registry = $this->factory->getRegistry();
-        $root = $registry->metadata_for(InhEmployee::class);
-        $manager = $registry->metadata_for(InhManager::class);
+        $root = $registry->metadataFor(InhEmployee::class);
+        $manager = $registry->metadataFor(InhManager::class);
 
         $this->assertTrue($root->isJoined());
         $this->assertTrue($root->isInheritanceRoot());
@@ -131,7 +131,7 @@ class InheritanceTest extends TestCase
 
     public function testJoinedInsertAndQueryChild(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $manager = new InhManager();
         $manager->name = '张经理';
         $manager->bonus = 5000;
@@ -142,15 +142,15 @@ class InheritanceTest extends TestCase
 
         // 裸 SQL 校验两表都有行，鉴别器正确
         $rootRows = $this->engine->execute((new \Hbatis\Sql\Select())
-            ->select_from(new \Hbatis\Schema\Table('inh_employees')))->all();
+            ->selectFrom(new \Hbatis\Schema\Table('inh_employees')))->all();
         $this->assertCount(1, $rootRows);
         $this->assertSame('manager', $rootRows[0]['dtype']);
         $childRows = $this->engine->execute((new \Hbatis\Sql\Select())
-            ->select_from(new \Hbatis\Schema\Table('inh_managers')))->all();
+            ->selectFrom(new \Hbatis\Schema\Table('inh_managers')))->all();
         $this->assertCount(1, $childRows);
         $this->assertEquals(5000, $childRows[0]['bonus']);
 
-        $session2 = $this->factory->open_session();
+        $session2 = $this->factory->openSession();
         $found = $session2->get(InhManager::class, $manager->id);
         $this->assertNotNull($found);
         $this->assertSame('张经理', $found->name);
@@ -160,7 +160,7 @@ class InheritanceTest extends TestCase
 
     public function testJoinedUpdateChildAndInheritedColumns(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $manager = new InhManager();
         $manager->name = '原姓名';
         $manager->bonus = 100;
@@ -172,7 +172,7 @@ class InheritanceTest extends TestCase
         $session->commit();
         $session->close();
 
-        $session2 = $this->factory->open_session();
+        $session2 = $this->factory->openSession();
         $found = $session2->get(InhManager::class, $manager->id);
         $this->assertSame('新姓名', $found->name);
         $this->assertEquals(200, $found->bonus);
@@ -181,7 +181,7 @@ class InheritanceTest extends TestCase
 
     public function testJoinedDiscriminatorFiltersSiblingRows(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $manager = new InhManager();
         $manager->name = '经理';
         $manager->bonus = 1;
@@ -207,7 +207,7 @@ class InheritanceTest extends TestCase
 
     public function testJoinedDeleteRemovesBothTables(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $manager = new InhManager();
         $manager->name = '待删除';
         $manager->bonus = 50;
@@ -219,16 +219,16 @@ class InheritanceTest extends TestCase
         $session->close();
 
         $rootRows = $this->engine->execute((new \Hbatis\Sql\Select())
-            ->select_from(new \Hbatis\Schema\Table('inh_employees')))->all();
+            ->selectFrom(new \Hbatis\Schema\Table('inh_employees')))->all();
         $childRows = $this->engine->execute((new \Hbatis\Sql\Select())
-            ->select_from(new \Hbatis\Schema\Table('inh_managers')))->all();
+            ->selectFrom(new \Hbatis\Schema\Table('inh_managers')))->all();
         $this->assertCount(0, $rootRows);
         $this->assertCount(0, $childRows);
     }
 
     public function testJoinedRootQueryReturnsConcreteSubclasses(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $manager = new InhManager();
         $manager->name = '经理';
         $manager->bonus = 300;
@@ -240,7 +240,7 @@ class InheritanceTest extends TestCase
         $session->commit();
 
         // 查根类：应 hydrate 为具体子类
-        $all = $session->query(InhEmployee::class)->order_by('id asc')->all();
+        $all = $session->query(InhEmployee::class)->orderBy('id asc')->all();
         $this->assertCount(2, $all);
         $this->assertInstanceOf(InhManager::class, $all[0]);
         $this->assertInstanceOf(InhEngineer::class, $all[1]);
@@ -255,7 +255,7 @@ class InheritanceTest extends TestCase
 
     public function testSingleTableRootQueryReturnsConcreteSubclasses(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $credit = new InhCreditPayment();
         $credit->amount = 88;
         $credit->cardNo = '6222-9999';
@@ -272,13 +272,13 @@ class InheritanceTest extends TestCase
     public function testSingleTableInheritance(): void
     {
         $registry = $this->factory->getRegistry();
-        $root = $registry->metadata_for(InhPayment::class);
-        $credit = $registry->metadata_for(InhCreditPayment::class);
+        $root = $registry->metadataFor(InhPayment::class);
+        $credit = $registry->metadataFor(InhCreditPayment::class);
         $this->assertTrue($root->isSingleTable());
         $this->assertSame('inh_payments', $credit->tableName);
         $this->assertSame('credit', $credit->discriminatorValue);
 
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $payment = new InhCreditPayment();
         $payment->amount = 100;
         $payment->cardNo = '6222-0001';
@@ -287,12 +287,12 @@ class InheritanceTest extends TestCase
         $session->close();
 
         $rows = $this->engine->execute((new \Hbatis\Sql\Select())
-            ->select_from(new \Hbatis\Schema\Table('inh_payments')))->all();
+            ->selectFrom(new \Hbatis\Schema\Table('inh_payments')))->all();
         $this->assertCount(1, $rows);
         $this->assertSame('credit', $rows[0]['ptype']);
         $this->assertSame('6222-0001', $rows[0]['card_no']);
 
-        $session2 = $this->factory->open_session();
+        $session2 = $this->factory->openSession();
         $found = $session2->get(InhCreditPayment::class, $payment->id);
         $this->assertNotNull($found);
         $this->assertEquals(100, $found->amount);

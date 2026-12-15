@@ -51,7 +51,7 @@ final class BulkOperation
      * 行按列集合分组：列集合不同的行无法合并成一条 INSERT，会拆成多条。</p>
      *
      * <pre>{@code
-     * $session->bulk_insert(User::class, [
+     * $session->bulkInsert(User::class, [
      *     ['name' => '张三', 'email' => 'a@example.com'],
      *     ['name' => '李四', 'email' => 'b@example.com'],
      * ]);
@@ -66,8 +66,8 @@ final class BulkOperation
         if ($rows === []) {
             return 0;
         }
-        $metadata = $this->session->getRegistry()->metadata_for($entityClass);
-        $table = $this->session->table_of($metadata);
+        $metadata = $this->session->getRegistry()->metadataFor($entityClass);
+        $table = $this->session->tableOf($metadata);
 
         // 按列集合分组：不同列集合的行无法合并为一条多值 INSERT
         $groups = [];
@@ -101,13 +101,19 @@ final class BulkOperation
      * @param array<int, array<string, mixed>> $rows 待插入的行
      * @return array<int, mixed> 与入参同序的新生成主键（无法取回时为空数组）
      */
-    public function insert_with_ids(string $entityClass, array $rows, ?Connection $connection = null): array
+    /** @deprecated 用 {@see insertWithIds()} 代替。 */
+    public function insert_with_ids(mixed ...$args): array
+    {
+        return $this->insertWithIds(...$args);
+    }
+
+    public function insertWithIds(string $entityClass, array $rows, ?Connection $connection = null): array
     {
         if ($rows === []) {
             return [];
         }
-        $metadata = $this->session->getRegistry()->metadata_for($entityClass);
-        $table = $this->session->table_of($metadata);
+        $metadata = $this->session->getRegistry()->metadataFor($entityClass);
+        $table = $this->session->tableOf($metadata);
         $primaryKey = $metadata->getSinglePrimaryKey();
         if ($primaryKey === null || !$primaryKey->autoincrement) {
             throw HbatisException::mappingError(
@@ -157,7 +163,7 @@ final class BulkOperation
      * 其余属性为被更新的列。行按「被更新的列集合」分组：列集合不同则拆成多条。</p>
      *
      * <pre>{@code
-     * $session->bulk_update(User::class, [
+     * $session->bulkUpdate(User::class, [
      *     ['id' => 1, 'name' => '王五'],
      *     ['id' => 2, 'name' => '赵六'],
      * ]);
@@ -172,8 +178,8 @@ final class BulkOperation
         if ($rows === []) {
             return 0;
         }
-        $metadata = $this->session->getRegistry()->metadata_for($entityClass);
-        $table = $this->session->table_of($metadata);
+        $metadata = $this->session->getRegistry()->metadataFor($entityClass);
+        $table = $this->session->tableOf($metadata);
         $primaryKeys = $metadata->getPrimaryKeyColumns();
         if ($primaryKeys === []) {
             throw HbatisException::mappingError('实体没有主键，无法批量更新：' . $entityClass);
@@ -210,7 +216,7 @@ final class BulkOperation
      * 分组后再按「列集合」拆分成多条 SQL。</p>
      *
      * <pre>{@code
-     * $session->bulk_save([
+     * $session->bulkSave([
      *     new User(['name' => '张三']),   // 无主键 → 插入
      *     $existing,                       // 有主键 → 更新
      * ]);
@@ -231,7 +237,7 @@ final class BulkOperation
                 throw HbatisException::argumentError(
                     '批量保存的每一项必须是实体对象，第 ' . $index . ' 项不是');
             }
-            $metadata = $this->session->getRegistry()->metadata_for($entity::class);
+            $metadata = $this->session->getRegistry()->metadataFor($entity::class);
             if ($this->has_primary_key($metadata, $entity)) {
                 $updates[] = $entity;
             } else {
@@ -275,16 +281,22 @@ final class BulkOperation
      * @param object[] $entities 待保存的实体
      * @return array<int, mixed> 主键值列表
      */
-    public function save_and_get_ids(array $entities): array
+    /** @deprecated 用 {@see saveAndGetIds()} 代替。 */
+    public function save_and_get_ids(mixed ...$args): array
+    {
+        return $this->saveAndGetIds(...$args);
+    }
+
+    public function saveAndGetIds(array $entities): array
     {
         $this->save($entities);
         $ids = [];
         foreach ($entities as $entity) {
-            $metadata = $this->session->getRegistry()->metadata_for($entity::class);
+            $metadata = $this->session->getRegistry()->metadataFor($entity::class);
             $primaryKey = $metadata->getSinglePrimaryKey();
             $ids[] = $primaryKey === null
                 ? null
-                : $this->session->property_value($entity, $primaryKey->property);
+                : $this->session->propertyValue($entity, $primaryKey->property);
         }
         return $ids;
     }
@@ -318,7 +330,7 @@ final class BulkOperation
     {
         $groups = [];
         foreach ($entities as $entity) {
-            $metadata = $this->session->getRegistry()->metadata_for($entity::class);
+            $metadata = $this->session->getRegistry()->metadataFor($entity::class);
             $key = $metadata->entityClass;
             if (!isset($groups[$key])) {
                 $groups[$key] = [$metadata, []];
@@ -335,15 +347,15 @@ final class BulkOperation
      */
     private function insert_entities(EntityMetadata $metadata, array $entities): int
     {
-        $table = $this->session->table_of($metadata);
+        $table = $this->session->tableOf($metadata);
         $primaryKey = $metadata->getSinglePrimaryKey();
 
         // 拆成「数据库生成主键」与「显式主键」两组（列集合不同，无法合并）
         $generated = [];
         $explicit = [];
         foreach ($entities as $entity) {
-            $values = $this->session->prepare_entity_insert($entity, $metadata);
-            $entry = [$entity, $values, $this->session->bulk_group_key($entity)];
+            $values = $this->session->prepareEntityInsert($entity, $metadata);
+            $entry = [$entity, $values, $this->session->bulkGroupKey($entity)];
             if ($primaryKey !== null
                 && $primaryKey->autoincrement
                 && !array_key_exists($primaryKey->column, $values)) {
@@ -356,7 +368,7 @@ final class BulkOperation
         $affected = 0;
         // 主键由数据库生成的一组：批量插入后回填主键（按分组键分片执行）
         foreach ($this->group_by_key($generated) as $group) {
-            $connection = $this->session->bulk_connection_for($group[0][0]);
+            $connection = $this->session->bulkConnectionFor($group[0][0]);
             foreach (array_chunk($group, $this->chunk_size(count($group[0][1] ?? []))) as $chunk) {
                 $result = $this->execute_insert(
                     $table,
@@ -368,20 +380,20 @@ final class BulkOperation
                 $ids = $this->read_generated_ids($result, $primaryKey->column, count($chunk));
                 foreach ($chunk as $offset => [$entity, $_]) {
                     if (isset($ids[$offset])) {
-                        $this->session->set_property_value($entity, $primaryKey->property, $ids[$offset]);
+                        $this->session->setPropertyValue($entity, $primaryKey->property, $ids[$offset]);
                     }
-                    $this->session->register_persisted($entity, $metadata);
+                    $this->session->registerPersisted($entity, $metadata);
                 }
             }
         }
         // 显式主键的一组：直接批量插入
         foreach ($this->group_by_key($explicit) as $group) {
-            $connection = $this->session->bulk_connection_for($group[0][0]);
+            $connection = $this->session->bulkConnectionFor($group[0][0]);
             foreach (array_chunk($group, $this->chunk_size(count($group[0][1] ?? []))) as $chunk) {
                 $result = $this->execute_insert($table, array_column($chunk, 1), null, $connection);
                 $affected += $result->rowCount();
                 foreach ($chunk as [$entity, $_]) {
-                    $this->session->register_persisted($entity, $metadata);
+                    $this->session->registerPersisted($entity, $metadata);
                 }
             }
         }
@@ -423,20 +435,20 @@ final class BulkOperation
                 if ($column->primaryKey) {
                     continue;
                 }
-                if ($this->session->is_managed_column($metadata, $column)) {
+                if ($this->session->isManagedColumn($metadata, $column)) {
                     continue;
                 }
-                $value = $this->session->property_value($entity, $column->property);
+                $value = $this->session->propertyValue($entity, $column->property);
                 $values[$column->column] = $value === null ? null : $column->type->convert($value);
             }
             $row = [];
             foreach ($primaryKeys as $primaryKey) {
-                $value = $this->session->property_value($entity, $primaryKey->property);
+                $value = $this->session->propertyValue($entity, $primaryKey->property);
                 $row[$primaryKey->column] = $value === null ? null : $primaryKey->type->convert($value);
             }
             $row += $values;
             $rows[] = $row;
-            $groups[$this->session->bulk_group_key($entity)][] = $row;
+            $groups[$this->session->bulkGroupKey($entity)][] = $row;
         }
         // 分片会话下按分组键分片执行（同一分片合成一条 CASE WHEN UPDATE）
         $affected = 0;
@@ -459,7 +471,7 @@ final class BulkOperation
         }
         foreach ($entities as $entity) {
             foreach ($primaryKeys as $primaryKey) {
-                if ($this->session->property_value($entity, $primaryKey->property) === null) {
+                if ($this->session->propertyValue($entity, $primaryKey->property) === null) {
                     throw HbatisException::mappingError(
                         '实体没有主键值，拒绝执行删除：' . $metadata->entityClass);
                 }
@@ -477,21 +489,21 @@ final class BulkOperation
             return $affected;
         }
 
-        $table = $this->session->table_of($metadata);
+        $table = $this->session->tableOf($metadata);
         $primaryKey = $primaryKeys[0];
 
         // 分片会话下按分组键分片删除（同一分片合成一条 IN 删除）
         $groups = [];
         foreach ($entities as $entity) {
-            $groups[$this->session->bulk_group_key($entity)][] = $entity;
+            $groups[$this->session->bulkGroupKey($entity)][] = $entity;
         }
 
         $affected = 0;
         foreach ($groups as $groupEntities) {
-            $connection = $this->session->bulk_connection_for($groupEntities[0]);
+            $connection = $this->session->bulkConnectionFor($groupEntities[0]);
             $ids = [];
             foreach ($groupEntities as $entity) {
-                $ids[] = $this->session->property_value($entity, $primaryKey->property);
+                $ids[] = $this->session->propertyValue($entity, $primaryKey->property);
             }
 
             if ($metadata->softDeleteColumn !== null) {
@@ -501,13 +513,13 @@ final class BulkOperation
                     $metadata->softDeleteColumn->type->convert($metadata->softDeleteValue)
                 );
                 $update->where($table->c->{$primaryKey->column}->in($ids));
-                $tenant = $this->session->tenant_condition($metadata, $table);
+                $tenant = $this->session->tenantCondition($metadata, $table);
                 if ($tenant !== null) {
                     $update->where($tenant);
                 }
                 $affected += $connection->execute($update)->rowCount();
                 foreach ($groupEntities as $entity) {
-                    $this->session->set_property_value(
+                    $this->session->setPropertyValue(
                         $entity,
                         $metadata->softDeleteColumn->property,
                         $metadata->softDeleteColumn->type->fetch($metadata->softDeleteValue)
@@ -518,7 +530,7 @@ final class BulkOperation
 
             $delete = new \Hbatis\Sql\Delete($table);
             $delete->where($table->c->{$primaryKey->column}->in($ids));
-            $tenant = $this->session->tenant_condition($metadata, $table);
+            $tenant = $this->session->tenantCondition($metadata, $table);
             if ($tenant !== null) {
                 $delete->where($tenant);
             }
@@ -536,7 +548,7 @@ final class BulkOperation
             return false;
         }
         foreach ($metadata->primaryKeys as $property) {
-            if ($this->session->property_value($entity, $property) === null) {
+            if ($this->session->propertyValue($entity, $property) === null) {
                 return false;
             }
         }
@@ -665,7 +677,7 @@ final class BulkOperation
         if ($useReturning) {
             $insert->returning($table->c->{$primaryKey->column});
         }
-        return ($connection ?? $this->session->bulk_connection_for())->execute($insert);
+        return ($connection ?? $this->session->bulkConnectionFor())->execute($insert);
     }
 
     /**
@@ -725,7 +737,7 @@ final class BulkOperation
         if ($chunk === []) {
             return 0;
         }
-        $connection = $connection ?? $this->session->bulk_connection_for();
+        $connection = $connection ?? $this->session->bulkConnectionFor();
         $singleKey = count($primaryKeys) === 1 ? $primaryKeys[0] : null;
 
         if ($singleKey === null) {
@@ -754,7 +766,7 @@ final class BulkOperation
                     $setValues[$columnName],
                 ];
             }
-            $update->set_case($columnName, $cases);
+            $update->setCase($columnName, $cases);
         }
         $keyValues = [];
         foreach ($chunk as [$keys, $_]) {
@@ -773,7 +785,7 @@ final class BulkOperation
         Table $table,
         Update $update
     ): int {
-        $tenant = $this->session->tenant_condition($metadata, $table);
+        $tenant = $this->session->tenantCondition($metadata, $table);
         if ($tenant !== null) {
             $update->where($tenant);
         }

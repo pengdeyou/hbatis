@@ -84,7 +84,7 @@ class ReadWriteSplitTest extends TestCase
             ->engine($this->engine)
             ->registry($this->registry())
             ->build();
-        $factory->create_all();
+        $factory->createAll();
         return $this->engine;
     }
 
@@ -96,7 +96,7 @@ class ReadWriteSplitTest extends TestCase
             ->engine($engine)
             ->registry($this->registry())
             ->build();
-        $factory->create_all();
+        $factory->createAll();
         return $engine;
     }
 
@@ -113,7 +113,7 @@ class ReadWriteSplitTest extends TestCase
         $connection = $engine->connect();
         try {
             return $connection->execute(
-                (new \Hbatis\Sql\Select())->select_from(new \Hbatis\Schema\Table('rw_items'))
+                (new \Hbatis\Sql\Select())->selectFrom(new \Hbatis\Schema\Table('rw_items'))
             )->all();
         } finally {
             $connection->close();
@@ -136,7 +136,7 @@ class ReadWriteSplitTest extends TestCase
             ->build();
 
         // 主库写入
-        $session = $factory->open_session();
+        $session = $factory->openSession();
         $item = new RwItem();
         $item->name = '只写主库';
         $session->add($item);
@@ -149,7 +149,7 @@ class ReadWriteSplitTest extends TestCase
             ->engine($replicaEngine)
             ->registry($this->registry())
             ->build();
-        $replicaSession = $replicaFactory->open_session();
+        $replicaSession = $replicaFactory->openSession();
         $other = new RwItem();
         $other->name = '只写从库';
         $replicaSession->add($other);
@@ -157,11 +157,11 @@ class ReadWriteSplitTest extends TestCase
         $replicaSession->close();
 
         // 读走从库：能读到「只写从库」，读不到「只写主库」
-        $reader = $factory->open_session();
-        $fromReplica = $reader->query(RwItem::class)->filter_by(['name' => '只写从库'])->all();
+        $reader = $factory->openSession();
+        $fromReplica = $reader->query(RwItem::class)->filterBy(['name' => '只写从库'])->all();
         $this->assertCount(1, $fromReplica, '查询应走从库');
 
-        $fromMaster = $reader->query(RwItem::class)->filter_by(['name' => '只写主库'])->all();
+        $fromMaster = $reader->query(RwItem::class)->filterBy(['name' => '只写主库'])->all();
         $this->assertCount(0, $fromMaster, '从库没有主库写入的数据');
 
         // 主库确实写进去了
@@ -180,7 +180,7 @@ class ReadWriteSplitTest extends TestCase
             ->registry($this->registry())
             ->build();
 
-        $session = $factory->open_session();
+        $session = $factory->openSession();
         $item = new RwItem();
         $item->name = '事务内可见';
         $session->add($item);
@@ -190,11 +190,11 @@ class ReadWriteSplitTest extends TestCase
         // 从库是空的
         $replicaEngine = $this->plainEngine($this->replicaUrl());
         $this->assertCount(0, $replicaEngine->execute(
-            (new \Hbatis\Sql\Select())->select_from(new \Hbatis\Schema\Table('rw_items'))
+            (new \Hbatis\Sql\Select())->selectFrom(new \Hbatis\Schema\Table('rw_items'))
         )->all());
 
         // 事务内必须读主库（事务只存在于主库）
-        $txSession = $factory->open_session();
+        $txSession = $factory->openSession();
         $txSession->begin();
         $found = $txSession->get(RwItem::class, $item->id);
         $this->assertNotNull($found, '事务内的读必须走主库');
@@ -213,7 +213,7 @@ class ReadWriteSplitTest extends TestCase
             ->registry($this->registry())
             ->build();
 
-        $session = $factory->open_session();
+        $session = $factory->openSession();
         $item = new RwItem();
         $item->name = '刚写的';
         $session->add($item);
@@ -222,7 +222,7 @@ class ReadWriteSplitTest extends TestCase
 
         $this->assertTrue($engine->masterReadRequired(), '写入后应处于保护窗口');
 
-        $reader = $factory->open_session();
+        $reader = $factory->openSession();
         $found = $reader->get(RwItem::class, $item->id);
         $this->assertNotNull($found, '保护窗口内的读应走主库');
         $reader->close();
@@ -236,9 +236,9 @@ class ReadWriteSplitTest extends TestCase
             ->engine($this->engine)
             ->registry($this->registry())
             ->build();
-        $factory->create_all();
+        $factory->createAll();
 
-        $session = $factory->open_session();
+        $session = $factory->openSession();
         $item = new RwItem();
         $item->name = '降级读';
         $session->add($item);
@@ -279,7 +279,7 @@ class ReadWriteSplitTest extends TestCase
             ->registry($this->registry())
             ->build();
 
-        $session = $factory->open_session();
+        $session = $factory->openSession();
         $item = new RwItem();
         $item->name = '初始';
         $session->add($item);
@@ -294,7 +294,7 @@ class ReadWriteSplitTest extends TestCase
         );
         $replicaEngine->dispose();
 
-        $reader = $factory->open_session();
+        $reader = $factory->openSession();
         $entity = $reader->get(RwItem::class, $item->id);
         $this->assertNotNull($entity);
         $this->assertSame('从库旧值', $entity->name, '普通读走从库');
@@ -327,7 +327,7 @@ class ReadWriteSplitTest extends TestCase
         $this->assertSame('主库写入', $masterRows[0]['name']);
 
         // 读走从库（从库为空）
-        $replicaRows = $engine->execute((new \Hbatis\Sql\Select())->select_from($table))->all();
+        $replicaRows = $engine->execute((new \Hbatis\Sql\Select())->selectFrom($table))->all();
         $this->assertCount(0, $replicaRows);
     }
 
@@ -338,17 +338,17 @@ class ReadWriteSplitTest extends TestCase
             ->engine($this->engine)
             ->registry($this->registry())
             ->build();
-        $factory->create_all();
+        $factory->createAll();
         $this->assertFalse($this->engine->hasReplica());
 
-        $session = $factory->open_session();
+        $session = $factory->openSession();
         $item = new RwItem();
         $item->name = '单库';
         $session->add($item);
         $session->commit();
         $session->close();
 
-        $reader = $factory->open_session();
+        $reader = $factory->openSession();
         $this->assertNotNull($reader->get(RwItem::class, $item->id));
         $reader->close();
     }

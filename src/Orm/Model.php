@@ -47,7 +47,7 @@ abstract class Model
     /** 实体元数据。 */
     public static function metadata(): EntityMetadata
     {
-        return static::registry()->metadata_for(static::class);
+        return static::registry()->metadataFor(static::class);
     }
 
     /**
@@ -68,31 +68,55 @@ abstract class Model
             throw HbatisException::invalidTransactionState(
                 '会话已关闭，无法加载关系：' . $name);
         }
-        $value = $this->__session->load_relationship($this, $relationship);
+        $value = $this->__session->loadRelationship($this, $relationship);
         $this->loadedRelations[$name] = $value;
         return $value;
     }
 
     /** 记录已加载的关系值。 */
-    public function set_loaded_relation(string $name, mixed $value): void
+    /** @deprecated 用 {@see setLoadedRelation()} 代替。 */
+    public function set_loaded_relation(mixed ...$args): void
+    {
+        $this->setLoadedRelation(...$args);
+    }
+
+    public function setLoadedRelation(string $name, mixed $value): void
     {
         $this->loadedRelations[$name] = $value;
     }
 
     /** 绑定会话。 */
-    public function bind_session(?Session $session): void
+    /** @deprecated 用 {@see bindSession()} 代替。 */
+    public function bind_session(mixed ...$args): void
+    {
+        $this->bindSession(...$args);
+    }
+
+    public function bindSession(?Session $session): void
     {
         $this->__session = $session;
     }
 
     /** 是否已加载关系。 */
-    public function is_relationship_loaded(string $name): bool
+    /** @deprecated 用 {@see isRelationshipLoaded()} 代替。 */
+    public function is_relationship_loaded(mixed ...$args): bool
+    {
+        return $this->isRelationshipLoaded(...$args);
+    }
+
+    public function isRelationshipLoaded(string $name): bool
     {
         return array_key_exists($name, $this->loadedRelations);
     }
 
     /** 清空已加载关系（用于 refresh）。 */
-    public function clear_loaded_relations(): void
+    /** @deprecated 用 {@see clearLoadedRelations()} 代替。 */
+    public function clear_loaded_relations(mixed ...$args): void
+    {
+        $this->clearLoadedRelations(...$args);
+    }
+
+    public function clearLoadedRelations(): void
     {
         $this->loadedRelations = [];
     }

@@ -47,7 +47,9 @@
         }
     },
     "scripts": {
-        "test": "phpunit"
+        "test": "phpunit",
+        "test:unit": "phpunit --exclude-group integration",
+        "test:all": "phpunit"
     },
     "config": {
         "sort-packages": true
@@ -55,5 +57,8 @@
     "support": {
         "issues": "https://github.com/pengdeyou/hbatis/issues",
         "source": "https://github.com/pengdeyou/hbatis"
+    },
+    "suggest": {
+        "ext-redis": "使用 RedisCache 二级缓存时需要（默认使用进程内 ArrayCache，无需任何外部服务）"
     }
 }

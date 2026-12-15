@@ -18,7 +18,13 @@ class MetaData
     private array $tables = [];
 
     /** 追加表。 */
-    public function add_table(Table $table): self
+    /** @deprecated 用 {@see addTable()} 代替。 */
+    public function add_table(mixed ...$args): self
+    {
+        return $this->addTable(...$args);
+    }
+
+    public function addTable(Table $table): self
     {
         $this->tables[$table->getName()] = $table;
         return $this;
@@ -40,7 +46,13 @@ class MetaData
      *
      * @return Table[]
      */
-    public function sorted_tables(): array
+    /** @deprecated 用 {@see sortedTables()} 代替。 */
+    public function sorted_tables(mixed ...$args): array
+    {
+        return $this->sortedTables(...$args);
+    }
+
+    public function sortedTables(): array
     {
         $sorted = [];
         $visiting = [];
@@ -80,31 +92,49 @@ class MetaData
      *
      * @param bool $force true 时无视存在性检查（表已存在会直接报错）
      */
-    public function create_all(Engine $engine, bool $force = false): void
+    /** @deprecated 用 {@see createAll()} 代替。 */
+    public function create_all(mixed ...$args): void
+    {
+        $this->createAll(...$args);
+    }
+
+    public function createAll(Engine $engine, bool $force = false): void
     {
         $builder = new DdlBuilder($engine->getDialect());
-        foreach ($this->sorted_tables() as $table) {
-            if (!$force && $this->table_exists($engine, $table->getName())) {
+        foreach ($this->sortedTables() as $table) {
+            if (!$force && $this->tableExists($engine, $table->getName())) {
                 continue;
             }
-            $engine->execute(new \Hbatis\Sql\Literal($builder->create_table($table)));
+            $engine->execute(new \Hbatis\Sql\Literal($builder->createTable($table)));
             foreach ($table->getIndexes() as $index) {
-                if (!$force && $this->index_exists($engine, $index->name)) {
+                if (!$force && $this->indexExists($engine, $index->name)) {
                     continue;
                 }
-                $engine->execute(new \Hbatis\Sql\Literal($builder->create_index($table, $index)));
+                $engine->execute(new \Hbatis\Sql\Literal($builder->createIndex($table, $index)));
             }
         }
     }
 
     /** 表是否已存在。 */
-    public function table_exists(Engine $engine, string $tableName): bool
+    /** @deprecated 用 {@see tableExists()} 代替。 */
+    public function table_exists(mixed ...$args): bool
+    {
+        return $this->tableExists(...$args);
+    }
+
+    public function tableExists(Engine $engine, string $tableName): bool
     {
         return $this->count_query($engine, $engine->getDialect()->tableExistsSql(), [$tableName]);
     }
 
     /** 索引是否已存在。 */
-    public function index_exists(Engine $engine, string $indexName): bool
+    /** @deprecated 用 {@see indexExists()} 代替。 */
+    public function index_exists(mixed ...$args): bool
+    {
+        return $this->indexExists(...$args);
+    }
+
+    public function indexExists(Engine $engine, string $indexName): bool
     {
         return $this->count_query($engine, $engine->getDialect()->indexExistsSql(), [$indexName]);
     }
@@ -124,11 +154,17 @@ class MetaData
     }
 
     /** 删全部表（外键反序）。 */
-    public function drop_all(Engine $engine): void
+    /** @deprecated 用 {@see dropAll()} 代替。 */
+    public function drop_all(mixed ...$args): void
+    {
+        $this->dropAll(...$args);
+    }
+
+    public function dropAll(Engine $engine): void
     {
         $builder = new DdlBuilder($engine->getDialect());
-        foreach (array_reverse($this->sorted_tables()) as $table) {
-            $engine->execute(new \Hbatis\Sql\Literal($builder->drop_table($table)));
+        foreach (array_reverse($this->sortedTables()) as $table) {
+            $engine->execute(new \Hbatis\Sql\Literal($builder->dropTable($table)));
         }
     }
 

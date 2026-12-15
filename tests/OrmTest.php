@@ -28,7 +28,7 @@ class OrmTest extends Fixtures
     {
         $this->setUpDatabase();
         $this->factory = SessionFactory::builder()->engine($this->engine)->build();
-        $this->factory->create_all();
+        $this->factory->createAll();
     }
 
     protected function tearDown(): void
@@ -38,7 +38,7 @@ class OrmTest extends Fixtures
 
     public function testAddAndCommitBackfillsPrimaryKey(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $user = new OrmUser();
         $user->name = '张三';
         $user->email = 'a@example.com';
@@ -52,7 +52,7 @@ class OrmTest extends Fixtures
 
     public function testGetReturnsEntityAndCachesIt(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $user = new OrmUser();
         $user->name = '李四';
         $session->add($user);
@@ -70,7 +70,7 @@ class OrmTest extends Fixtures
 
     public function testUpdateOnlyWritesChangedColumns(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $user = new OrmUser();
         $user->name = '王五';
         $user->email = 'w@example.com';
@@ -80,7 +80,7 @@ class OrmTest extends Fixtures
         $user->name = '王五改';
         $session->commit();
 
-        $session2 = $this->factory->open_session();
+        $session2 = $this->factory->openSession();
         $reloaded = $session2->get(OrmUser::class, $user->id);
         $this->assertSame('王五改', $reloaded->name);
         $this->assertSame('w@example.com', $reloaded->email);
@@ -90,7 +90,7 @@ class OrmTest extends Fixtures
 
     public function testDeleteRemovesRow(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $user = new OrmUser();
         $user->name = '赵六';
         $session->add($user);
@@ -99,7 +99,7 @@ class OrmTest extends Fixtures
         $session->delete($user);
         $session->commit();
 
-        $session2 = $this->factory->open_session();
+        $session2 = $this->factory->openSession();
         $this->assertNull($session2->get(OrmUser::class, $user->id));
         $session2->close();
         $session->close();
@@ -107,7 +107,7 @@ class OrmTest extends Fixtures
 
     public function testQueryFilterByAndCount(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         foreach ([['张三', 30], ['李四', 25], ['王五', 40]] as [$name, $age]) {
             $user = new OrmUser();
             $user->name = $name;
@@ -117,7 +117,7 @@ class OrmTest extends Fixtures
         $session->commit();
 
         $this->assertSame(3, $session->query(OrmUser::class)->count());
-        $one = $session->query(OrmUser::class)->filter_by(['name' => '李四'])->one();
+        $one = $session->query(OrmUser::class)->filterBy(['name' => '李四'])->one();
         $this->assertNotNull($one);
         $this->assertSame(25, $one->age);
         $session->close();
@@ -125,7 +125,7 @@ class OrmTest extends Fixtures
 
     public function testQueryOrderLimitAndUpdateDelete(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         foreach ([30, 25, 40] as $age) {
             $user = new OrmUser();
             $user->name = 'U' . $age;
@@ -134,17 +134,17 @@ class OrmTest extends Fixtures
         }
         $session->commit();
 
-        $ordered = $session->query(OrmUser::class)->order_by('age desc')->all();
+        $ordered = $session->query(OrmUser::class)->orderBy('age desc')->all();
         $this->assertSame(40, $ordered[0]->age);
 
-        $limited = $session->query(OrmUser::class)->order_by('age')->limit(2)->all();
+        $limited = $session->query(OrmUser::class)->orderBy('age')->limit(2)->all();
         $this->assertCount(2, $limited);
 
-        $affected = $session->query(OrmUser::class)->filter_by(['name' => 'U25'])
+        $affected = $session->query(OrmUser::class)->filterBy(['name' => 'U25'])
             ->update(['name' => '已改名']);
         $this->assertSame(1, $affected);
 
-        $deleted = $session->query(OrmUser::class)->filter_by(['name' => '已改名'])->delete();
+        $deleted = $session->query(OrmUser::class)->filterBy(['name' => '已改名'])->delete();
         $this->assertSame(1, $deleted);
         $this->assertSame(2, $session->query(OrmUser::class)->count());
         $session->close();
@@ -152,7 +152,7 @@ class OrmTest extends Fixtures
 
     public function testOneToManyCascadeAndLazyLoad(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $author = new OrmAuthor();
         $author->name = '莫言';
         $book = new OrmBook();
@@ -164,7 +164,7 @@ class OrmTest extends Fixtures
         $this->assertNotNull($book->id);
         $this->assertSame($author->id, $book->authorId);
 
-        $session2 = $this->factory->open_session();
+        $session2 = $this->factory->openSession();
         $loaded = $session2->get(OrmAuthor::class, $author->id);
         $this->assertCount(1, $loaded->books);
         $this->assertSame('蛙', $loaded->books[0]->title);
@@ -174,7 +174,7 @@ class OrmTest extends Fixtures
 
     public function testManyToOneLazyLoad(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $author = new OrmAuthor();
         $author->name = '余华';
         $book = new OrmBook();
@@ -186,7 +186,7 @@ class OrmTest extends Fixtures
 
         $this->assertSame($author->id, $book->authorId);
 
-        $session2 = $this->factory->open_session();
+        $session2 = $this->factory->openSession();
         $loaded = $session2->get(OrmBook::class, $book->id);
         $this->assertNotNull($loaded->author);
         $this->assertSame('余华', $loaded->author->name);
@@ -197,7 +197,7 @@ class OrmTest extends Fixtures
     public function testManyToManyLoad(): void
     {
         $this->createJoinTable();
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $student = new OrmStudent();
         $student->name = '张三';
         $course = new OrmCourse();
@@ -206,7 +206,7 @@ class OrmTest extends Fixtures
         $session->add($student);
         $session->commit();
 
-        $session2 = $this->factory->open_session();
+        $session2 = $this->factory->openSession();
         $loaded = $session2->get(OrmStudent::class, $student->id);
         $this->assertCount(1, $loaded->courses);
         $this->assertSame('数据库', $loaded->courses[0]->name);
@@ -216,7 +216,7 @@ class OrmTest extends Fixtures
 
     public function testEagerLoadingAvoidsNPlusOne(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         for ($i = 1; $i <= 3; $i++) {
             $author = new OrmAuthor();
             $author->name = '作者' . $i;
@@ -238,15 +238,15 @@ class OrmTest extends Fixtures
 
     public function testRefreshReloadsFromDatabase(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $user = new OrmUser();
         $user->name = '旧名字';
         $session->add($user);
         $session->commit();
 
         // 另一个会话直接改库
-        $other = $this->factory->open_session();
-        $table = $other->table_of($other->getRegistry()->metadata_for(OrmUser::class));
+        $other = $this->factory->openSession();
+        $table = $other->tableOf($other->getRegistry()->metadataFor(OrmUser::class));
         $other->execute(
             (new \Hbatis\Sql\Update($table))
                 ->where($table->c->id->eq($user->id))
@@ -262,7 +262,7 @@ class OrmTest extends Fixtures
 
     public function testTypeConversionRoundTrip(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $row = new OrmTyped();
         $row->name = '金额';
         $row->balance = '12.34';
@@ -270,7 +270,7 @@ class OrmTest extends Fixtures
         $session->add($row);
         $session->commit();
 
-        $session2 = $this->factory->open_session();
+        $session2 = $this->factory->openSession();
         $loaded = $session2->get(OrmTyped::class, $row->id);
         $this->assertSame('12.34', $loaded->balance);
         $this->assertTrue($loaded->active);
@@ -280,13 +280,13 @@ class OrmTest extends Fixtures
 
     public function testRollbackDiscardsPendingChanges(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $user = new OrmUser();
         $user->name = '回滚';
         $session->add($user);
         $session->rollback();
 
-        $session2 = $this->factory->open_session();
+        $session2 = $this->factory->openSession();
         $this->assertSame(0, $session2->query(OrmUser::class)->count());
         $session2->close();
         $session->close();
@@ -296,13 +296,13 @@ class OrmTest extends Fixtures
     private function createJoinTable(): void
     {
         $metadata = new MetaData();
-        $metadata->add_table(new \Hbatis\Schema\Table(
+        $metadata->addTable(new \Hbatis\Schema\Table(
             'student_course',
             $metadata,
             SchemaColumn::make('student_id', new IntegerType(), ['primary_key' => true]),
             SchemaColumn::make('course_id', new IntegerType(), ['primary_key' => true]),
         ));
-        $metadata->create_all($this->engine);
+        $metadata->createAll($this->engine);
     }
 }
 

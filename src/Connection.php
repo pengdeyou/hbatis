@@ -58,7 +58,7 @@ class Connection
             throw HbatisException::invalidTransactionState('只读（从库）连接不能执行写操作');
         }
         $compiled = $this->engine->getCompiler()->compile($statement);
-        $result = $this->execute_compiled($compiled);
+        $result = $this->executeCompiled($compiled);
         // 写语句后整表失效二级缓存（所有写路径都经过这里）
         $this->engine->invalidateCacheForWrite($statement);
         if ($isWrite) {
@@ -68,7 +68,13 @@ class Connection
     }
 
     /** 执行已编译的语句。 */
-    public function execute_compiled(CompiledStatement $compiled): Result
+    /** @deprecated 用 {@see executeCompiled()} 代替。 */
+    public function execute_compiled(mixed ...$args): Result
+    {
+        return $this->executeCompiled(...$args);
+    }
+
+    public function executeCompiled(CompiledStatement $compiled): Result
     {
         $events = $this->engine->getEvents();
         // before_cursor_execute：监听器可返回改写后的 SQL 文本
@@ -122,9 +128,9 @@ class Connection
                 $meta = $statement->getColumnMeta(0);
                 $names = $meta === false ? [] : [$meta['name'] ?? ''];
             }
-            return new Result($names, $rows, count($rows), $this->last_insert_id());
+            return new Result($names, $rows, count($rows), $this->lastInsertId());
         }
-        return new Result([], [], $statement->rowCount(), $this->last_insert_id());
+        return new Result([], [], $statement->rowCount(), $this->lastInsertId());
     }
 
     /** 绑定参数（按类型绑定）。 */
@@ -205,7 +211,13 @@ class Connection
     }
 
     /** 自增主键（部分驱动在会话内没有序列时会抛错，兜底返回 null）。 */
-    public function last_insert_id(): mixed
+    /** @deprecated 用 {@see lastInsertId()} 代替。 */
+    public function last_insert_id(mixed ...$args): mixed
+    {
+        return $this->lastInsertId(...$args);
+    }
+
+    public function lastInsertId(): mixed
     {
         try {
             return $this->pdo->lastInsertId();

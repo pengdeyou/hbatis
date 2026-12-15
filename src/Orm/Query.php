@@ -47,10 +47,16 @@ class Query
     }
 
     /** 等值过滤：{@code filter_by(['name' => '张三'])}。 */
-    public function filter_by(array $attributes): self
+    /** @deprecated 用 {@see filterBy()} 代替。 */
+    public function filter_by(mixed ...$args): self
     {
-        $metadata = $this->session->getRegistry()->metadata_for($this->entityClass);
-        $table = $this->session->table_of($metadata);
+        return $this->filterBy(...$args);
+    }
+
+    public function filterBy(array $attributes): self
+    {
+        $metadata = $this->session->getRegistry()->metadataFor($this->entityClass);
+        $table = $this->session->tableOf($metadata);
         foreach ($attributes as $property => $value) {
             $column = $metadata->getColumn((string) $property);
             if ($column === null) {
@@ -58,7 +64,7 @@ class Query
                     '实体 ' . $this->entityClass . ' 没有列 ' . $property);
             }
             if ($value === null) {
-                $this->conditions[] = $table->c->{$column->column}->is_null();
+                $this->conditions[] = $table->c->{$column->column}->isNull();
             } else {
                 $this->conditions[] = $table->c->{$column->column}->eq($value);
             }
@@ -67,10 +73,16 @@ class Query
     }
 
     /** 排序：{@code order_by($table->c->id->desc())} 或字符串列名。 */
-    public function order_by(mixed ...$expressions): self
+    /** @deprecated 用 {@see orderBy()} 代替。 */
+    public function order_by(mixed ...$args): self
     {
-        $metadata = $this->session->getRegistry()->metadata_for($this->entityClass);
-        $table = $this->session->table_of($metadata);
+        return $this->orderBy(...$args);
+    }
+
+    public function orderBy(mixed ...$expressions): self
+    {
+        $metadata = $this->session->getRegistry()->metadataFor($this->entityClass);
+        $table = $this->session->tableOf($metadata);
         foreach ($expressions as $expression) {
             if ($expression instanceof \Hbatis\Sql\OrderByElement) {
                 $this->orderBy[] = $expression;
@@ -127,12 +139,12 @@ class Query
     /** 全部结果（实体列表）。 */
     public function all(): array
     {
-        $metadata = $this->session->getRegistry()->metadata_for($this->entityClass);
+        $metadata = $this->session->getRegistry()->metadataFor($this->entityClass);
         $select = $this->build_select();
         foreach ($this->session->getInterceptors() as $interceptor) {
             $interceptor->before_query($this->session, $this->entityClass, $select);
         }
-        $result = $this->session->execute_cached($metadata, $select);
+        $result = $this->session->executeCached($metadata, $select);
         foreach ($this->session->getInterceptors() as $interceptor) {
             $interceptor->after_query($this->session, $this->entityClass, $result);
         }
@@ -141,7 +153,7 @@ class Query
             $items[] = $this->session->hydrate($metadata, $row);
         }
         foreach ($this->eagerRelations as $relation) {
-            $this->session->load_relationships_batch($items, $relation);
+            $this->session->loadRelationshipsBatch($items, $relation);
         }
         return $items;
     }
@@ -170,22 +182,22 @@ class Query
     /** 计数。 */
     public function count(): int
     {
-        $metadata = $this->session->getRegistry()->metadata_for($this->entityClass);
-        $table = $this->session->table_of($metadata);
-        $select = $this->session->entity_select($metadata)
+        $metadata = $this->session->getRegistry()->metadataFor($this->entityClass);
+        $table = $this->session->tableOf($metadata);
+        $select = $this->session->entitySelect($metadata)
             ->select(new \Hbatis\Sql\FunctionCall('COUNT', [new \Hbatis\Sql\ColumnRef(null, '*')]));
         foreach ($this->conditions as $condition) {
             $select->where($condition);
         }
-        $softDelete = $this->session->soft_delete_condition($metadata, $table);
+        $softDelete = $this->session->softDeleteCondition($metadata, $table);
         if ($softDelete !== null) {
             $select->where($softDelete);
         }
-        $tenant = $this->session->tenant_condition($metadata, $table);
+        $tenant = $this->session->tenantCondition($metadata, $table);
         if ($tenant !== null) {
             $select->where($tenant);
         }
-        $result = $this->session->execute_read($select);
+        $result = $this->session->executeRead($select);
         $value = $result->scalar();
         return $value === null ? 0 : (int) $value;
     }
@@ -193,9 +205,9 @@ class Query
     /** 批量删除（启用逻辑删除时改为置位标记列）。 */
     public function delete(): int
     {
-        $metadata = $this->session->getRegistry()->metadata_for($this->entityClass);
-        $table = $this->session->table_of($metadata);
-        $tenant = $this->session->tenant_condition($metadata, $table);
+        $metadata = $this->session->getRegistry()->metadataFor($this->entityClass);
+        $table = $this->session->tableOf($metadata);
+        $tenant = $this->session->tenantCondition($metadata, $table);
         if ($metadata->softDeleteColumn !== null) {
             $update = new Update($table);
             $update->set(
@@ -223,8 +235,8 @@ class Query
     /** 批量更新。 */
     public function update(array $values): int
     {
-        $metadata = $this->session->getRegistry()->metadata_for($this->entityClass);
-        $table = $this->session->table_of($metadata);
+        $metadata = $this->session->getRegistry()->metadataFor($this->entityClass);
+        $table = $this->session->tableOf($metadata);
         $update = new Update($table);
         foreach ($values as $property => $value) {
             $column = $metadata->getColumn((string) $property);
@@ -237,11 +249,11 @@ class Query
         foreach ($this->conditions as $condition) {
             $update->where($condition);
         }
-        $softDelete = $this->session->soft_delete_condition($metadata, $table);
+        $softDelete = $this->session->softDeleteCondition($metadata, $table);
         if ($softDelete !== null) {
             $update->where($softDelete);
         }
-        $tenant = $this->session->tenant_condition($metadata, $table);
+        $tenant = $this->session->tenantCondition($metadata, $table);
         if ($tenant !== null) {
             $update->where($tenant);
         }
@@ -251,25 +263,25 @@ class Query
     /** 构造 SELECT。 */
     private function build_select(): Select
     {
-        $metadata = $this->session->getRegistry()->metadata_for($this->entityClass);
-        $table = $this->session->table_of($metadata);
-        $select = $this->session->entity_select($metadata);
+        $metadata = $this->session->getRegistry()->metadataFor($this->entityClass);
+        $table = $this->session->tableOf($metadata);
+        $select = $this->session->entitySelect($metadata);
         if ($this->distinct) {
             $select->distinct();
         }
         foreach ($this->conditions as $condition) {
             $select->where($condition);
         }
-        $softDelete = $this->session->soft_delete_condition($metadata, $table);
+        $softDelete = $this->session->softDeleteCondition($metadata, $table);
         if ($softDelete !== null) {
             $select->where($softDelete);
         }
-        $tenant = $this->session->tenant_condition($metadata, $table);
+        $tenant = $this->session->tenantCondition($metadata, $table);
         if ($tenant !== null) {
             $select->where($tenant);
         }
         foreach ($this->orderBy as $order) {
-            $select->order_by($order);
+            $select->orderBy($order);
         }
         if ($this->limit !== null) {
             $select->limit($this->limit);
@@ -283,7 +295,7 @@ class Query
     /** 实体表（查询内部使用）。 */
     public function table(): Table
     {
-        $metadata = $this->session->getRegistry()->metadata_for($this->entityClass);
-        return $this->session->table_of($metadata);
+        $metadata = $this->session->getRegistry()->metadataFor($this->entityClass);
+        return $this->session->tableOf($metadata);
     }
 }

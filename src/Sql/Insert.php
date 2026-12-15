@@ -71,7 +71,13 @@ class Insert implements SqlElement
     }
 
     /** UPSERT：冲突时更新指定列。 */
-    public function on_conflict_do_update(array $conflictColumns, array $updateColumns = []): self
+    /** @deprecated 用 {@see onConflictDoUpdate()} 代替。 */
+    public function on_conflict_do_update(mixed ...$args): self
+    {
+        return $this->onConflictDoUpdate(...$args);
+    }
+
+    public function onConflictDoUpdate(array $conflictColumns, array $updateColumns = []): self
     {
         if ($conflictColumns === []) {
             throw new \Hbatis\Orm\Exception\HbatisException('UPSERT 必须指定冲突列');
@@ -82,8 +88,14 @@ class Insert implements SqlElement
     }
 
     /** MySQL：ON DUPLICATE KEY UPDATE。 */
-    public function on_duplicate_key_update(array $updateColumns = []): self
+    /** @deprecated 用 {@see onDuplicateKeyUpdate()} 代替。 */
+    public function on_duplicate_key_update(mixed ...$args): self
     {
-        return $this->on_conflict_do_update([], $updateColumns);
+        return $this->onDuplicateKeyUpdate(...$args);
+    }
+
+    public function onDuplicateKeyUpdate(array $updateColumns = []): self
+    {
+        return $this->onConflictDoUpdate([], $updateColumns);
     }
 }

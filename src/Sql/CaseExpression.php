@@ -20,7 +20,13 @@ class CaseExpression implements SqlElement
     }
 
     /** 简单 CASE：{@code CASE x WHEN 1 THEN ...}。 */
-    public function case_of(SqlElement $operand): self
+    /** @deprecated 用 {@see caseOf()} 代替。 */
+    public function case_of(mixed ...$args): self
+    {
+        return $this->caseOf(...$args);
+    }
+
+    public function caseOf(SqlElement $operand): self
     {
         $copy = clone $this;
         $copy->operand = $operand;

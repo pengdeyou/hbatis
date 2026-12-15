@@ -29,13 +29,13 @@ class MigrationTest extends TestCase
     {
         $this->engine = new Engine('sqlite:///:memory:');
         $schema = new MetaData();
-        $schema->add_table(new Table(
+        $schema->addTable(new Table(
             'mig_users',
             $schema,
             Column::make('id', new IntegerType(), ['primary_key' => true, 'autoincrement' => true]),
             Column::make('name', new StringType(50)),
         ));
-        $schema->create_all($this->engine);
+        $schema->createAll($this->engine);
     }
 
     protected function tearDown(): void

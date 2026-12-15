@@ -143,14 +143,14 @@ function union(Select ...$selects): Select
 }
 
 /** UNION ALL。 */
-function union_all(Select ...$selects): Select
+function unionAll(Select ...$selects): Select
 {
     $first = array_shift($selects);
     if ($first === null) {
         throw new Orm\Exception\HbatisException('UNION ALL 至少需要一条 SELECT');
     }
     foreach ($selects as $select) {
-        $first->union_all($select);
+        $first->unionAll($select);
     }
     return $first;
 }

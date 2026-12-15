@@ -143,7 +143,7 @@ final class ShardedSession extends Session
         $clone = clone $this;
         $clone->pinnedShard = $shardId;
         $clone->shardConnections = [];
-        $clone->reset_connection_state();
+        $clone->resetConnectionState();
         return $clone;
     }
 
@@ -156,13 +156,13 @@ final class ShardedSession extends Session
         if (isset($this->entityShards[$objectId])) {
             return $this->entityShards[$objectId];
         }
-        $metadata = $this->getRegistry()->metadata_for($entity::class);
+        $metadata = $this->getRegistry()->metadataFor($entity::class);
         $column = $metadata->findColumn($this->shardColumn);
         if ($column === null) {
             throw HbatisException::mappingError(
                 '实体 ' . $entity::class . ' 没有分片键列 ' . $this->shardColumn);
         }
-        $value = $this->property_value($entity, $column->property);
+        $value = $this->propertyValue($entity, $column->property);
         if ($value === null) {
             throw HbatisException::mappingError(
                 '实体缺少分片键值（列 ' . $this->shardColumn . '）：' . $entity::class);
@@ -176,7 +176,13 @@ final class ShardedSession extends Session
     }
 
     /** 按实体选择写入连接。 */
-    public function connection_for(?object $entity = null): Connection
+    /** @deprecated 用 {@see connectionFor()} 代替。 */
+    public function connection_for(mixed ...$args): Connection
+    {
+        return $this->connectionFor(...$args);
+    }
+
+    public function connectionFor(?object $entity = null): Connection
     {
         if ($entity === null) {
             return $this->connection();
@@ -185,7 +191,13 @@ final class ShardedSession extends Session
     }
 
     /** 批量写入分组键：同组实体必须落在同一分片。 */
-    public function bulk_group_key(object $entity): string
+    /** @deprecated 用 {@see bulkGroupKey()} 代替。 */
+    public function bulk_group_key(mixed ...$args): string
+    {
+        return $this->bulkGroupKey(...$args);
+    }
+
+    public function bulkGroupKey(object $entity): string
     {
         return $this->shardForEntity($entity);
     }
@@ -196,7 +208,13 @@ final class ShardedSession extends Session
      * <p>带实体时按实体所在分片；mapping 级批量（没有实体）必须先固定分片，
      * 否则拒绝执行——避免数据写到默认库。</p>
      */
-    public function bulk_connection_for(?object $entity = null): Connection
+    /** @deprecated 用 {@see bulkConnectionFor()} 代替。 */
+    public function bulk_connection_for(mixed ...$args): Connection
+    {
+        return $this->bulkConnectionFor(...$args);
+    }
+
+    public function bulkConnectionFor(?object $entity = null): Connection
     {
         if ($entity !== null) {
             return $this->shard_connection($this->shardForEntity($entity));
@@ -209,14 +227,20 @@ final class ShardedSession extends Session
     }
 
     /** 读语句：分片路由 + 结果合并。 */
-    public function execute_read(SqlElement $statement): Result
+    /** @deprecated 用 {@see executeRead()} 代替。 */
+    public function execute_read(mixed ...$args): Result
+    {
+        return $this->executeRead(...$args);
+    }
+
+    public function executeRead(SqlElement $statement): Result
     {
         if (!$statement instanceof Select) {
-            return parent::execute_read($statement);
+            return parent::executeRead($statement);
         }
         $shardIds = $this->shards_for_select($statement);
         if (count($shardIds) === 1 && $this->pinnedShard === $shardIds[0]) {
-            return parent::execute_read($statement);
+            return parent::executeRead($statement);
         }
         $rows = [];
         $columnNames = [];
@@ -368,9 +392,9 @@ final class ShardedSession extends Session
     // ---------- 一级缓存隔离 ----------
 
     /** 读一级缓存：跨分片找同一主键。 */
-    protected function identity_cache_keys(string $entityClass, mixed $id): array
+    protected function identityCacheKeys(string $entityClass, mixed $id): array
     {
-        $base = parent::identity_cache_keys($entityClass, $id);
+        $base = parent::identityCacheKeys($entityClass, $id);
         if ($this->pinnedShard !== null) {
             return [$this->pinnedShard . '#' . $base[0]];
         }
@@ -382,9 +406,9 @@ final class ShardedSession extends Session
     }
 
     /** 写一级缓存：键里带分片，避免跨分片主键相同时互相覆盖。 */
-    protected function identity_cache_key(string $entityClass, mixed $id, object $entity): string
+    protected function identityCacheKey(string $entityClass, mixed $id, object $entity): string
     {
-        $base = parent::identity_cache_key($entityClass, $id, $entity);
+        $base = parent::identityCacheKey($entityClass, $id, $entity);
         $shardId = $this->entityShards[spl_object_id($entity)] ?? $this->pinnedShard;
         if ($shardId === null) {
             return $base;

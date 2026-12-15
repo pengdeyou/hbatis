@@ -45,7 +45,13 @@ class Result
     }
 
     /** 第一行（行对象）。 */
-    public function first_object(): ?Row
+    /** @deprecated 用 {@see firstObject()} 代替。 */
+    public function first_object(mixed ...$args): ?Row
+    {
+        return $this->firstObject(...$args);
+    }
+
+    public function firstObject(): ?Row
     {
         $row = $this->first();
         return $row === null ? null : new Row($row);
@@ -62,7 +68,13 @@ class Result
     }
 
     /** 唯一一行（行对象）。 */
-    public function one_object(): ?Row
+    /** @deprecated 用 {@see oneObject()} 代替。 */
+    public function one_object(mixed ...$args): ?Row
+    {
+        return $this->oneObject(...$args);
+    }
+
+    public function oneObject(): ?Row
     {
         $row = $this->one();
         return $row === null ? null : new Row($row);
@@ -85,6 +97,12 @@ class Result
     }
 
     /** 自增主键（INSERT 后有效）。 */
+    /** @deprecated 用 {@see lastInsertId()} 代替。 */
+    public function last_insert_id(mixed ...$args): mixed
+    {
+        return $this->lastInsertId(...$args);
+    }
+
     public function lastInsertId(): mixed
     {
         return $this->lastInsertId;

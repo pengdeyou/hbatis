@@ -84,7 +84,7 @@ class DialectTest extends TestCase
                     default => new SqliteDialect(),
                 }
             );
-            return $builder->create_table($table);
+            return $builder->createTable($table);
         };
 
         $this->assertStringContainsString(

@@ -49,10 +49,10 @@ class Table
         $this->tableMetadata = $metadata;
         $this->c = new ColumnCollection($this);
         foreach ($columns as $column) {
-            $this->append_column($column);
+            $this->appendColumn($column);
         }
         // 与 PyBatis 一致：Table 构造时自动登记到 MetaData
-        $this->tableMetadata?->add_table($this);
+        $this->tableMetadata?->addTable($this);
     }
 
     /** 表名。 */
@@ -103,28 +103,52 @@ class Table
     }
 
     /** 追加列。 */
-    public function append_column(Column $column): self
+    /** @deprecated 用 {@see appendColumn()} 代替。 */
+    public function append_column(mixed ...$args): self
+    {
+        return $this->appendColumn(...$args);
+    }
+
+    public function appendColumn(Column $column): self
     {
         $this->columns[] = $column;
         return $this;
     }
 
     /** 追加索引。 */
-    public function add_index(Index $index): self
+    /** @deprecated 用 {@see addIndex()} 代替。 */
+    public function add_index(mixed ...$args): self
+    {
+        return $this->addIndex(...$args);
+    }
+
+    public function addIndex(Index $index): self
     {
         $this->indexes[] = $index;
         return $this;
     }
 
     /** 追加唯一约束。 */
-    public function add_unique_constraint(UniqueConstraint $constraint): self
+    /** @deprecated 用 {@see addUniqueConstraint()} 代替。 */
+    public function add_unique_constraint(mixed ...$args): self
+    {
+        return $this->addUniqueConstraint(...$args);
+    }
+
+    public function addUniqueConstraint(UniqueConstraint $constraint): self
     {
         $this->uniqueConstraints[] = $constraint;
         return $this;
     }
 
     /** 追加检查约束。 */
-    public function add_check_constraint(CheckConstraint $constraint): self
+    /** @deprecated 用 {@see addCheckConstraint()} 代替。 */
+    public function add_check_constraint(mixed ...$args): self
+    {
+        return $this->addCheckConstraint(...$args);
+    }
+
+    public function addCheckConstraint(CheckConstraint $constraint): self
     {
         $this->checkConstraints[] = $constraint;
         return $this;

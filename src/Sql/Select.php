@@ -9,7 +9,7 @@ use Hbatis\Schema\Table;
 /**
  * SELECT 语句。
  *
- * <p>用法与 PyBatis 一致：{@code select(users)->where(...)->order_by(...)->limit(...)}。</p>
+ * <p>用法与 PyBatis 一致：{@code select(users)->where(...)->orderBy(...)->limit(...)}。</p>
  */
 class Select implements SqlElement
 {
@@ -83,10 +83,16 @@ class Select implements SqlElement
     /**
      * FROM 表。
      *
-     * <p>同一个来源重复添加会被忽略：{@code select($users)->select_from($users)}
+     * <p>同一个来源重复添加会被忽略：{@code select($users)->selectFrom($users)}
      * 只产生一个 {@code FROM users}，不会退化成自连接。</p>
      */
-    public function select_from(Table|Select $source, ?string $alias = null): self
+    /** @deprecated 用 {@see selectFrom()} 代替。 */
+    public function select_from(mixed ...$args): self
+    {
+        return $this->selectFrom(...$args);
+    }
+
+    public function selectFrom(Table|Select $source, ?string $alias = null): self
     {
         foreach ($this->froms as $from) {
             if ($from->source === $source && $from->alias === $alias) {
@@ -113,7 +119,13 @@ class Select implements SqlElement
     }
 
     /** ORDER BY。 */
-    public function order_by(OrderByElement|SqlElement ...$expressions): self
+    /** @deprecated 用 {@see orderBy()} 代替。 */
+    public function order_by(mixed ...$args): self
+    {
+        return $this->orderBy(...$args);
+    }
+
+    public function orderBy(OrderByElement|SqlElement ...$expressions): self
     {
         foreach ($expressions as $expression) {
             $this->orderBy[] = $expression instanceof OrderByElement
@@ -124,7 +136,13 @@ class Select implements SqlElement
     }
 
     /** GROUP BY。 */
-    public function group_by(SqlElement ...$expressions): self
+    /** @deprecated 用 {@see groupBy()} 代替。 */
+    public function group_by(mixed ...$args): self
+    {
+        return $this->groupBy(...$args);
+    }
+
+    public function groupBy(SqlElement ...$expressions): self
     {
         foreach ($expressions as $expression) {
             $this->groupBy[] = $expression;
@@ -141,9 +159,18 @@ class Select implements SqlElement
         return $this;
     }
 
-    public function limit(int $limit): self
+    /**
+     * LIMIT / OFFSET。
+     *
+     * <p>{@code limit(10)} 只设条数；{@code limit(10, 20)} 等价于
+     * {@code limit(10)->offset(20)}（每页 10 条、跳过前 20 条）。</p>
+     */
+    public function limit(int $limit, int $offset = 0): self
     {
         $this->limit = $limit;
+        if ($offset > 0) {
+            $this->offset = $offset;
+        }
         return $this;
     }
 
@@ -167,14 +194,20 @@ class Select implements SqlElement
     }
 
     /** LEFT OUTER JOIN。 */
-    public function outerjoin(Table|Select $target, ?SqlElement $on = null, ?string $alias = null): self
+    public function outerJoin(Table|Select $target, ?SqlElement $on = null, ?string $alias = null): self
     {
         $this->joins[] = new JoinClause($target, $on, JoinClause::LEFT, $alias);
         return $this;
     }
 
     /** 指定类型的 JOIN。 */
-    public function join_as(string $type, Table|Select $target, ?SqlElement $on = null, ?string $alias = null): self
+    /** @deprecated 用 {@see joinAs()} 代替。 */
+    public function join_as(mixed ...$args): self
+    {
+        return $this->joinAs(...$args);
+    }
+
+    public function joinAs(string $type, Table|Select $target, ?SqlElement $on = null, ?string $alias = null): self
     {
         $this->joins[] = new JoinClause($target, $on, $type, $alias);
         return $this;
@@ -191,13 +224,19 @@ class Select implements SqlElement
      * 递归 CTE（{@code WITH RECURSIVE}）。
      *
      * <pre>{@code
-     * $tree = (new Select())->select_from($employees)->where($employees->c->parent_id->is_null());
-     * $recursive = (new Select())->select_from($employees)
+     * $tree = (new Select())->selectFrom($employees)->where($employees->c->parent_id->isNull());
+     * $recursive = (new Select())->selectFrom($employees)
      *     ->join($treeRef, $employees->c->parent_id->eq($treeRef->c->id));
-     * $select->cte_recursive('emp_tree', $tree->union_all($recursive));
+     * $select->cteRecursive('emp_tree', $tree->unionAll($recursive));
      * }</pre>
      */
-    public function cte_recursive(string $name, Select $query): self
+    /** @deprecated 用 {@see cteRecursive()} 代替。 */
+    public function cte_recursive(mixed ...$args): self
+    {
+        return $this->cteRecursive(...$args);
+    }
+
+    public function cteRecursive(string $name, Select $query): self
     {
         $this->ctes[] = ['name' => $name, 'query' => $query, 'recursive' => true];
         return $this;
@@ -240,7 +279,13 @@ class Select implements SqlElement
         return $this;
     }
 
-    public function union_all(Select $other): self
+    /** @deprecated 用 {@see unionAll()} 代替。 */
+    public function union_all(mixed ...$args): self
+    {
+        return $this->unionAll(...$args);
+    }
+
+    public function unionAll(Select $other): self
     {
         $this->unionOps[] = ['op' => 'UNION ALL', 'select' => $other];
         return $this;
@@ -268,7 +313,13 @@ class Select implements SqlElement
     }
 
     /** 行级锁：{@code SELECT ... FOR UPDATE}。 */
-    public function with_for_update(): self
+    /** @deprecated 用 {@see withForUpdate()} 代替。 */
+    public function with_for_update(mixed ...$args): self
+    {
+        return $this->withForUpdate(...$args);
+    }
+
+    public function withForUpdate(): self
     {
         $this->forUpdate = true;
         return $this;

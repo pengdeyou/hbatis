@@ -14,7 +14,13 @@ class DdlBuilder
     }
 
     /** CREATE TABLE 语句。 */
-    public function create_table(Table $table): string
+    /** @deprecated 用 {@see createTable()} 代替。 */
+    public function create_table(mixed ...$args): string
+    {
+        return $this->createTable(...$args);
+    }
+
+    public function createTable(Table $table): string
     {
         $quote = fn (string $name) => $this->dialect->quoteIdentifier($name);
 
@@ -76,7 +82,13 @@ class DdlBuilder
     }
 
     /** CREATE INDEX 语句。 */
-    public function create_index(Table $table, Index $index): string
+    /** @deprecated 用 {@see createIndex()} 代替。 */
+    public function create_index(mixed ...$args): string
+    {
+        return $this->createIndex(...$args);
+    }
+
+    public function createIndex(Table $table, Index $index): string
     {
         $quote = fn (string $name) => $this->dialect->quoteIdentifier($name);
         return 'CREATE ' . ($index->unique ? 'UNIQUE ' : '') . 'INDEX ' . $quote($index->name)
@@ -85,7 +97,13 @@ class DdlBuilder
     }
 
     /** DROP TABLE 语句。 */
-    public function drop_table(Table $table): string
+    /** @deprecated 用 {@see dropTable()} 代替。 */
+    public function drop_table(mixed ...$args): string
+    {
+        return $this->dropTable(...$args);
+    }
+
+    public function dropTable(Table $table): string
     {
         return 'DROP TABLE IF EXISTS ' . $this->dialect->quoteIdentifier($table->getName());
     }

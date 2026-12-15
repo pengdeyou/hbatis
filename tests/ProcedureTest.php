@@ -168,7 +168,7 @@ class ProcedureTest extends TestCase
 
         // 用 SessionFactory 打开会话
         $factory = \Hbatis\Orm\SessionFactory::builder()->engine($this->engine)->build();
-        $ormSession = $factory->open_session();
+        $ormSession = $factory->openSession();
         $value = $ormSession->callFunction('hbatis_triple', [14]);
         $this->assertEquals(42, (float) $value);
         $ormSession->close();

@@ -105,7 +105,7 @@ class ShardingTest extends TestCase
         $engine = new Engine('sqlite://' . $path);
         try {
             return $engine->execute(
-                (new \Hbatis\Sql\Select())->select_from(new \Hbatis\Schema\Table('shard_orders'))
+                (new \Hbatis\Sql\Select())->selectFrom(new \Hbatis\Schema\Table('shard_orders'))
             )->all();
         } finally {
             $engine->dispose();
@@ -123,10 +123,10 @@ class ShardingTest extends TestCase
     public function testFactoryCreatesTablesOnEveryShard(): void
     {
         $factory = $this->factory();
-        $factory->create_all();
+        $factory->createAll();
 
         $this->assertCount(0, $this->rowsIn($this->shard0Path));
-        $session = $factory->open_session();
+        $session = $factory->openSession();
         $this->assertInstanceOf(ShardedSession::class, $session);
         $session->close();
     }
@@ -134,9 +134,9 @@ class ShardingTest extends TestCase
     public function testWriteIsRoutedByShardKey(): void
     {
         $factory = $this->factory();
-        $factory->create_all();
+        $factory->createAll();
 
-        $session = $factory->open_session();
+        $session = $factory->openSession();
         $session->add($this->order(1, 10.0));   // → s1
         $session->add($this->order(2, 20.0));   // → s0
         $session->add($this->order(3, 30.0));   // → s1
@@ -155,16 +155,16 @@ class ShardingTest extends TestCase
     public function testListQueryMergesAllShards(): void
     {
         $factory = $this->factory();
-        $factory->create_all();
+        $factory->createAll();
 
-        $session = $factory->open_session();
+        $session = $factory->openSession();
         $session->add($this->order(1, 10.0));
         $session->add($this->order(2, 20.0));
         $session->add($this->order(3, 30.0));
         $session->commit();
         $session->close();
 
-        $reader = $factory->open_session();
+        $reader = $factory->openSession();
         $rows = $reader->query(ShardOrder::class)->all();
         $this->assertCount(3, $rows, '跨分片查询应合并结果');
         $reader->close();
@@ -173,16 +173,16 @@ class ShardingTest extends TestCase
     public function testQueryWithShardKeyHitsOnlyOneShard(): void
     {
         $factory = $this->factory();
-        $factory->create_all();
+        $factory->createAll();
 
-        $session = $factory->open_session();
+        $session = $factory->openSession();
         $session->add($this->order(1, 10.0));
         $session->add($this->order(2, 20.0));
         $session->commit();
         $session->close();
 
-        $reader = $factory->open_session();
-        $rows = $reader->query(ShardOrder::class)->filter_by(['userId' => 2])->all();
+        $reader = $factory->openSession();
+        $rows = $reader->query(ShardOrder::class)->filterBy(['userId' => 2])->all();
         $this->assertCount(1, $rows);
         $this->assertSame(20.0, (float) $rows[0]->amount);
         $reader->close();
@@ -191,14 +191,14 @@ class ShardingTest extends TestCase
     public function testGetByPrimaryKeySearchesAllShards(): void
     {
         $factory = $this->factory();
-        $factory->create_all();
+        $factory->createAll();
 
-        $session = $factory->open_session();
+        $session = $factory->openSession();
         $session->add($this->order(2, 20.0));   // → s0
         $session->commit();
         $session->close();
 
-        $reader = $factory->open_session();
+        $reader = $factory->openSession();
         $found = $reader->get(ShardOrder::class, 1);
         $this->assertNotNull($found, '按主键查应遍历分片');
         $this->assertSame(2, $found->userId);
@@ -208,16 +208,16 @@ class ShardingTest extends TestCase
     public function testUpdateAndDeleteAreRoutedToOwnerShard(): void
     {
         $factory = $this->factory();
-        $factory->create_all();
+        $factory->createAll();
 
-        $session = $factory->open_session();
+        $session = $factory->openSession();
         $order = $this->order(2, 20.0);   // → s0
         $session->add($order);
         $session->commit();
         $session->close();
 
         // 更新：实体记住所属分片
-        $updater = $factory->open_session();
+        $updater = $factory->openSession();
         $entity = $updater->get(ShardOrder::class, 1);
         $this->assertNotNull($entity);
         $entity->amount = 99.0;
@@ -229,7 +229,7 @@ class ShardingTest extends TestCase
         $this->assertCount(0, $this->rowsIn($this->shard1Path));
 
         // 删除：同样落在所属分片
-        $deleter = $factory->open_session();
+        $deleter = $factory->openSession();
         $toDelete = $deleter->get(ShardOrder::class, 1);
         $this->assertNotNull($toDelete);
         $deleter->delete($toDelete);
@@ -242,17 +242,17 @@ class ShardingTest extends TestCase
     public function testConditionalUpdateWithoutShardKeyAffectsAllShards(): void
     {
         $factory = $this->factory();
-        $factory->create_all();
+        $factory->createAll();
 
-        $session = $factory->open_session();
+        $session = $factory->openSession();
         $session->add($this->order(1, 10.0));   // → s1
         $session->add($this->order(2, 10.0));   // → s0
         $session->commit();
         $session->close();
 
-        $updater = $factory->open_session();
+        $updater = $factory->openSession();
         // 条件里没有分片键 → 作用于全部分片
-        $affected = $updater->query(ShardOrder::class)->filter_by(['amount' => 10.0])
+        $affected = $updater->query(ShardOrder::class)->filterBy(['amount' => 10.0])
             ->update(['amount' => 1.0]);
         $this->assertSame(2, $affected, '没有分片键条件时应作用于全部分片');
         $updater->close();
@@ -264,10 +264,10 @@ class ShardingTest extends TestCase
     public function testEntityBulkSaveIsGroupedByShard(): void
     {
         $factory = $this->factory();
-        $factory->create_all();
+        $factory->createAll();
 
-        $session = $factory->open_session();
-        $affected = $session->bulk_save([
+        $session = $factory->openSession();
+        $affected = $session->bulkSave([
             $this->order(1, 10.0),
             $this->order(2, 20.0),
             $this->order(3, 30.0),
@@ -282,11 +282,11 @@ class ShardingTest extends TestCase
     public function testForShardPinsAllOperations(): void
     {
         $factory = $this->factory();
-        $factory->create_all();
+        $factory->createAll();
 
-        $session = $factory->open_session();
+        $session = $factory->openSession();
         $pinned = $session->forShard('s1');
-        $pinned->bulk_insert(ShardOrder::class, [
+        $pinned->bulkInsert(ShardOrder::class, [
             ['user_id' => 1, 'amount' => 10.0],
             ['user_id' => 2, 'amount' => 20.0],
         ]);
@@ -299,12 +299,12 @@ class ShardingTest extends TestCase
     public function testMappingLevelBulkRequiresPinnedShard(): void
     {
         $factory = $this->factory();
-        $factory->create_all();
+        $factory->createAll();
 
-        $session = $factory->open_session();
+        $session = $factory->openSession();
         $this->expectException(HbatisException::class);
         $this->expectExceptionMessage('必须先指定分片');
-        $session->bulk_insert(ShardOrder::class, [
+        $session->bulkInsert(ShardOrder::class, [
             ['user_id' => 1, 'amount' => 10.0],
         ]);
     }
@@ -312,7 +312,7 @@ class ShardingTest extends TestCase
     public function testUnknownShardIsRejected(): void
     {
         $factory = $this->factory();
-        $session = $factory->open_session();
+        $session = $factory->openSession();
         $this->expectException(HbatisException::class);
         $this->expectExceptionMessage('未知分片');
         $session->forShard('nope');
@@ -321,9 +321,9 @@ class ShardingTest extends TestCase
     public function testEntityWithoutShardKeyIsRejected(): void
     {
         $factory = $this->factory();
-        $factory->create_all();
+        $factory->createAll();
 
-        $session = $factory->open_session();
+        $session = $factory->openSession();
         $order = new ShardOrder();
         $order->amount = 1.0;   // 缺分片键
         $this->expectException(HbatisException::class);

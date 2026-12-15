@@ -81,7 +81,7 @@ final class MigrationRunner
         try {
             $table = new Table($this->versionTable);
             $rows = $connection->execute(
-                (new Select())->select($table->c->version)->select_from($table)->order_by($table->c->version->asc())
+                (new Select())->select($table->c->version)->selectFrom($table)->orderBy($table->c->version->asc())
             )->all();
             return array_map(static fn (array $row): string => (string) $row['version'], $rows);
         } finally {
@@ -233,7 +233,7 @@ final class MigrationRunner
             Column::make('description', new StringType(255)),
             Column::make('applied_at', new StringType(32)),
         );
-        $schema->create_all($this->engine);
+        $schema->createAll($this->engine);
     }
 
     /** 登记已应用的版本。 */

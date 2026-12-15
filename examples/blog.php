@@ -87,23 +87,23 @@ $engine = create_engine('sqlite:///:memory:', ['echo' => false]);
 $factory = SessionFactory::builder()->engine($engine)->build();
 
 // ORM 实体建表
-$factory->create_all();
+$factory->createAll();
 
 // 多对多中间表用核心层建
 $metadata = new MetaData();
-$metadata->add_table(new Hbatis\Schema\Table(
+$metadata->addTable(new Hbatis\Schema\Table(
     'post_tag',
     $metadata,
     SchemaColumn::make('post_id', new IntegerType(), ['primary_key' => true]),
     SchemaColumn::make('tag_id', new IntegerType(), ['primary_key' => true]),
 ));
-$metadata->create_all($engine);
+$metadata->createAll($engine);
 
 echo "建表完成\n";
 
 // ---------- 2. 写入 ----------
 
-$session = $factory->open_session();
+$session = $factory->openSession();
 
 $author = new Author();
 $author->name = '莫言';
@@ -133,7 +133,7 @@ echo "写入完成：作者 id={$author->id}，文章 id={$post1->id},{$post2->i
 
 // ---------- 3. 查询 ----------
 
-$session = $factory->open_session();
+$session = $factory->openSession();
 
 $found = $session->get(Author::class, $author->id);
 echo "作者：{$found->name}，文章数：" . count($found->posts) . "\n";
@@ -145,7 +145,7 @@ $post = $session->get(Post::class, $post1->id);
 echo "文章《{$post->title}》作者：{$post->author->name}，标签："
     . implode('、', array_map(static fn (Tag $t): string => $t->name, $post->tags)) . "\n";
 
-$hits = $session->query(Post::class)->filter_by(['title' => '蛙'])->one();
+$hits = $session->query(Post::class)->filterBy(['title' => '蛙'])->one();
 echo "按标题查询：{$hits->title}\n";
 
 echo "文章总数：" . $session->query(Post::class)->count() . "\n";

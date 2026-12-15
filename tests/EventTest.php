@@ -49,7 +49,7 @@ class EventTest extends TestCase
             \Hbatis\Schema\Column::make('id', new \Hbatis\Types\IntegerType(), ['primary_key' => true]),
             \Hbatis\Schema\Column::make('name', new \Hbatis\Types\StringType(50)),
         );
-        $metadata->create_all($engine);
+        $metadata->createAll($engine);
         $engine->execute((new \Hbatis\Sql\Insert($table))->values([['id' => 1, 'name' => '张三']]));
         return $table;
     }

@@ -58,7 +58,7 @@ class CoreAdvancedTest extends TestCase
             Column::make('parent_id', new IntegerType()),
         );
 
-        $this->metadata->create_all($this->engine);
+        $this->metadata->createAll($this->engine);
         $this->seed();
     }
 
@@ -96,11 +96,11 @@ class CoreAdvancedTest extends TestCase
                 $this->sales->c->dept,
                 $this->sales->c->amount,
                 $this->sales->c->amount->rank()->over(
-                    Window::of()->partition_by($this->sales->c->dept)->order_by($this->sales->c->amount->desc())
+                    Window::of()->partitionBy($this->sales->c->dept)->orderBy($this->sales->c->amount->desc())
                 )->label('rk')
             )
-            ->select_from($this->sales)
-            ->order_by($this->sales->c->dept, $this->sales->c->amount->desc());
+            ->selectFrom($this->sales)
+            ->orderBy($this->sales->c->dept, $this->sales->c->amount->desc());
 
         $rows = $this->engine->execute($select)->all();
         $this->assertCount(4, $rows);
@@ -115,8 +115,8 @@ class CoreAdvancedTest extends TestCase
     public function testWindowFunctionRunningTotal(): void
     {
         $window = Window::of()
-            ->partition_by($this->sales->c->dept)
-            ->order_by($this->sales->c->amount)
+            ->partitionBy($this->sales->c->dept)
+            ->orderBy($this->sales->c->amount)
             ->frame('ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW');
 
         $select = (new Select())
@@ -125,8 +125,8 @@ class CoreAdvancedTest extends TestCase
                 $this->sales->c->amount,
                 $this->sales->c->amount->sum()->over($window)->label('running')
             )
-            ->select_from($this->sales)
-            ->order_by($this->sales->c->dept, $this->sales->c->amount);
+            ->selectFrom($this->sales)
+            ->orderBy($this->sales->c->dept, $this->sales->c->amount);
 
         $rows = $this->engine->execute($select)->all();
         // A 组：100 → 100+200 = 300（窗口内按金额升序累计）
@@ -142,12 +142,12 @@ class CoreAdvancedTest extends TestCase
         $select = (new Select())
             ->select(
                 $this->sales->c->dept,
-                $this->sales->c->amount->row_number()->over(
-                    Window::of()->partition_by($this->sales->c->dept)->order_by($this->sales->c->amount)
+                $this->sales->c->amount->rowNumber()->over(
+                    Window::of()->partitionBy($this->sales->c->dept)->orderBy($this->sales->c->amount)
                 )->label('rn')
             )
-            ->select_from($this->sales)
-            ->order_by($this->sales->c->dept, $this->sales->c->amount);
+            ->selectFrom($this->sales)
+            ->orderBy($this->sales->c->dept, $this->sales->c->amount);
 
         $rows = $this->engine->execute($select)->all();
         $this->assertSame(1, (int) $rows[0]['rn']);
@@ -160,10 +160,10 @@ class CoreAdvancedTest extends TestCase
     {
         $select = (new Select())
             ->select($this->sales->c->dept)
-            ->select_from($this->sales)
-            ->group_by($this->sales->c->dept)
+            ->selectFrom($this->sales)
+            ->groupBy($this->sales->c->dept)
             ->pivot($this->sales->c->amount, [2024, 2025], 'SUM', $this->sales->c->year)
-            ->order_by($this->sales->c->dept);
+            ->orderBy($this->sales->c->dept);
 
         $rows = $this->engine->execute($select)->all();
         $this->assertCount(2, $rows);
@@ -178,14 +178,14 @@ class CoreAdvancedTest extends TestCase
     {
         $select = (new Select())
             ->select($this->wide->c->id, $this->wide->c->label)
-            ->select_from($this->wide)
+            ->selectFrom($this->wide)
             ->unpivot(
                 [$this->wide->c->id, $this->wide->c->label],
                 [$this->wide->c->q1, $this->wide->c->q2],
                 'metric',
                 'val'
             )
-            ->order_by($this->wide->c->id);
+            ->orderBy($this->wide->c->id);
 
         $rows = $this->engine->execute($select)->all();
         $this->assertCount(4, $rows);
@@ -199,10 +199,10 @@ class CoreAdvancedTest extends TestCase
     public function testRecursiveCteBuildsHierarchy(): void
     {
         $tree = new Table('adv_emp_tree');
-        $tree->append_column(Column::make('id', new IntegerType()));
-        $tree->append_column(Column::make('name', new StringType(20)));
-        $tree->append_column(Column::make('parent_id', new IntegerType()));
-        $tree->append_column(Column::make('depth', new IntegerType()));
+        $tree->appendColumn(Column::make('id', new IntegerType()));
+        $tree->appendColumn(Column::make('name', new StringType(20)));
+        $tree->appendColumn(Column::make('parent_id', new IntegerType()));
+        $tree->appendColumn(Column::make('depth', new IntegerType()));
 
         $anchor = (new Select())
             ->select(
@@ -211,8 +211,8 @@ class CoreAdvancedTest extends TestCase
                 $this->employees->c->parent_id,
                 (new \Hbatis\Sql\Literal('0'))->label('depth')
             )
-            ->select_from($this->employees)
-            ->where($this->employees->c->parent_id->is_null());
+            ->selectFrom($this->employees)
+            ->where($this->employees->c->parent_id->isNull());
 
         $recursive = (new Select())
             ->select(
@@ -221,12 +221,12 @@ class CoreAdvancedTest extends TestCase
                 $this->employees->c->parent_id,
                 $tree->c->depth->plus(1)
             )
-            ->select_from($this->employees)
+            ->selectFrom($this->employees)
             ->join($tree, $this->employees->c->parent_id->eq($tree->c->id));
 
         $select = (new Select())
-            ->select_from($tree)
-            ->cte_recursive('adv_emp_tree', $anchor->union_all($recursive));
+            ->selectFrom($tree)
+            ->cteRecursive('adv_emp_tree', $anchor->unionAll($recursive));
 
         $sql = $this->engine->getCompiler()->compile($select)->sql;
         $this->assertStringContainsString('WITH RECURSIVE', $sql);
@@ -246,7 +246,7 @@ class CoreAdvancedTest extends TestCase
     public function testBatchUpdateWithCaseWhen(): void
     {
         $update = (new Update($this->sales))
-            ->set_case('dept', [
+            ->setCase('dept', [
                 [$this->sales->c->amount->gt(150), 'big'],
                 [$this->sales->c->amount->gt(75), 'mid'],
             ], 'small')
@@ -255,7 +255,7 @@ class CoreAdvancedTest extends TestCase
         $affected = $this->engine->execute($update)->rowCount();
         $this->assertSame(2, $affected);
 
-        $rows = $this->engine->execute((new Select())->select_from($this->sales)
+        $rows = $this->engine->execute((new Select())->selectFrom($this->sales)
             ->where($this->sales->c->year->eq(2024)))->all();
         $byId = [];
         foreach ($rows as $row) {
@@ -269,19 +269,19 @@ class CoreAdvancedTest extends TestCase
     {
         $inner = (new Select())
             ->select($this->sales->c->dept)
-            ->select_from($this->sales)
+            ->selectFrom($this->sales)
             ->where($this->sales->c->year->eq(2024))
-            ->union_all(
+            ->unionAll(
                 (new Select())
                     ->select($this->sales->c->dept)
-                    ->select_from($this->sales)
+                    ->selectFrom($this->sales)
                     ->where($this->sales->c->year->eq(2025))
             );
 
-        $sql = $this->engine->getCompiler()->compile((new Select())->select_from($inner))->sql;
+        $sql = $this->engine->getCompiler()->compile((new Select())->selectFrom($inner))->sql;
         $this->assertStringContainsString('UNION ALL', $sql);
 
-        $rows = $this->engine->execute((new Select())->select_from($inner))->all();
+        $rows = $this->engine->execute((new Select())->selectFrom($inner))->all();
         $this->assertCount(4, $rows);
     }
 
@@ -289,17 +289,17 @@ class CoreAdvancedTest extends TestCase
     {
         $cte = (new Select())
             ->select($this->sales->c->dept)
-            ->select_from($this->sales)
+            ->selectFrom($this->sales)
             ->where($this->sales->c->year->eq(2024))
-            ->union_all(
+            ->unionAll(
                 (new Select())
                     ->select($this->sales->c->dept)
-                    ->select_from($this->sales)
+                    ->selectFrom($this->sales)
                     ->where($this->sales->c->year->eq(2025))
             );
 
         $sql = $this->engine->getCompiler()->compile(
-            (new Select())->select_from(new Table('adv_cte_probe'))->cte('adv_cte', $cte)
+            (new Select())->selectFrom(new Table('adv_cte_probe'))->cte('adv_cte', $cte)
         )->sql;
         $this->assertStringContainsString('UNION ALL', $sql);
     }
@@ -308,7 +308,7 @@ class CoreAdvancedTest extends TestCase
     {
         $select = (new Select())
             ->select($this->sales->c->amount->plus(10)->label('plus'))
-            ->select_from($this->sales)
+            ->selectFrom($this->sales)
             ->where($this->sales->c->id->eq(1));
 
         $rows = $this->engine->execute($select)->all();

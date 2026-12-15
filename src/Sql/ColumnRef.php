@@ -90,7 +90,13 @@ class ColumnRef implements SqlElement
         return $this->binary('LIKE', $pattern);
     }
 
-    public function not_like(string $pattern): BinaryExpression
+    /** @deprecated 用 {@see notLike()} 代替。 */
+    public function not_like(mixed ...$args): BinaryExpression
+    {
+        return $this->notLike(...$args);
+    }
+
+    public function notLike(string $pattern): BinaryExpression
     {
         return $this->binary('NOT LIKE', $pattern);
     }
@@ -101,12 +107,24 @@ class ColumnRef implements SqlElement
         return $this->like('%' . $keyword . '%');
     }
 
-    public function starts_with(string $prefix): BinaryExpression
+    /** @deprecated 用 {@see startsWith()} 代替。 */
+    public function starts_with(mixed ...$args): BinaryExpression
+    {
+        return $this->startsWith(...$args);
+    }
+
+    public function startsWith(string $prefix): BinaryExpression
     {
         return $this->like($prefix . '%');
     }
 
-    public function ends_with(string $suffix): BinaryExpression
+    /** @deprecated 用 {@see endsWith()} 代替。 */
+    public function ends_with(mixed ...$args): BinaryExpression
+    {
+        return $this->endsWith(...$args);
+    }
+
+    public function endsWith(string $suffix): BinaryExpression
     {
         return $this->like('%' . $suffix);
     }
@@ -125,7 +143,13 @@ class ColumnRef implements SqlElement
     }
 
     /** NOT IN 条件。 */
-    public function not_in(array|ColumnRef|Select $values): BinaryExpression
+    /** @deprecated 用 {@see notIn()} 代替。 */
+    public function not_in(mixed ...$args): BinaryExpression
+    {
+        return $this->notIn(...$args);
+    }
+
+    public function notIn(array|ColumnRef|Select $values): BinaryExpression
     {
         return $this->in($values)->negate();
     }
@@ -137,17 +161,35 @@ class ColumnRef implements SqlElement
     }
 
     /** NOT BETWEEN 条件。 */
-    public function not_between(mixed $low, mixed $high): BetweenExpression
+    /** @deprecated 用 {@see notBetween()} 代替。 */
+    public function not_between(mixed ...$args): BetweenExpression
+    {
+        return $this->notBetween(...$args);
+    }
+
+    public function notBetween(mixed $low, mixed $high): BetweenExpression
     {
         return new BetweenExpression($this, $low, $high, true, $this->getType());
     }
 
-    public function is_null(): UnaryExpression
+    /** @deprecated 用 {@see isNull()} 代替。 */
+    public function is_null(mixed ...$args): UnaryExpression
+    {
+        return $this->isNull(...$args);
+    }
+
+    public function isNull(): UnaryExpression
     {
         return UnaryExpression::postfix('IS NULL', $this);
     }
 
-    public function is_not_null(): UnaryExpression
+    /** @deprecated 用 {@see isNotNull()} 代替。 */
+    public function is_not_null(mixed ...$args): UnaryExpression
+    {
+        return $this->isNotNull(...$args);
+    }
+
+    public function isNotNull(): UnaryExpression
     {
         return UnaryExpression::postfix('IS NOT NULL', $this);
     }
@@ -219,7 +261,13 @@ class ColumnRef implements SqlElement
     // ---------- 窗口函数 ----------
 
     /** {@code ROW_NUMBER() OVER (...)}。 */
-    public function row_number(): FunctionCall
+    /** @deprecated 用 {@see rowNumber()} 代替。 */
+    public function row_number(mixed ...$args): FunctionCall
+    {
+        return $this->rowNumber(...$args);
+    }
+
+    public function rowNumber(): FunctionCall
     {
         return new FunctionCall('row_number', []);
     }
@@ -231,7 +279,13 @@ class ColumnRef implements SqlElement
     }
 
     /** {@code DENSE_RANK() OVER (...)}。 */
-    public function dense_rank(): FunctionCall
+    /** @deprecated 用 {@see denseRank()} 代替。 */
+    public function dense_rank(mixed ...$args): FunctionCall
+    {
+        return $this->denseRank(...$args);
+    }
+
+    public function denseRank(): FunctionCall
     {
         return new FunctionCall('dense_rank', []);
     }
@@ -255,13 +309,25 @@ class ColumnRef implements SqlElement
     }
 
     /** {@code FIRST_VALUE(col) OVER (...)}。 */
-    public function first_value(): FunctionCall
+    /** @deprecated 用 {@see firstValue()} 代替。 */
+    public function first_value(mixed ...$args): FunctionCall
+    {
+        return $this->firstValue(...$args);
+    }
+
+    public function firstValue(): FunctionCall
     {
         return new FunctionCall('first_value', [$this]);
     }
 
     /** {@code LAST_VALUE(col) OVER (...)}。 */
-    public function last_value(): FunctionCall
+    /** @deprecated 用 {@see lastValue()} 代替。 */
+    public function last_value(mixed ...$args): FunctionCall
+    {
+        return $this->lastValue(...$args);
+    }
+
+    public function lastValue(): FunctionCall
     {
         return new FunctionCall('last_value', [$this]);
     }

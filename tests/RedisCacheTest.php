@@ -15,6 +15,7 @@ use Hbatis\Orm\Attribute\Table;
 use Hbatis\Orm\MetadataRegistry;
 use Hbatis\Orm\Model;
 use Hbatis\Orm\SessionFactory;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /** Redis 缓存测试实体。 */
@@ -38,6 +39,7 @@ class RedisItem extends Model
  *
  * <p>Redis 不可用时自动跳过（可用 {@code HBATIS_IT_REDIS_URL} 指定地址）。</p>
  */
+#[Group('integration')]
 class RedisCacheTest extends TestCase
 {
     private ?RedisCache $cache = null;
@@ -140,12 +142,12 @@ class RedisCacheTest extends TestCase
             $engine = new Engine('sqlite:///:memory:');
             $engine->setCache($cache);
             $factory = SessionFactory::builder()->engine($engine)->registry($registry)->build();
-            $factory->create_all();
+            $factory->createAll();
             return $factory;
         };
 
         $first = $makeFactory();
-        $session = $first->open_session();
+        $session = $first->openSession();
         $item = new RedisItem();
         $item->name = '甲';
         $item->qty = 1;
@@ -155,7 +157,7 @@ class RedisCacheTest extends TestCase
 
         // 写入会让该表缓存失效；用**新会话**再读一次把结果放进缓存
         // （同一会话内命中一级缓存就不会写二级缓存）
-        $warmSession = $first->open_session();
+        $warmSession = $first->openSession();
         $warm = $warmSession->get(RedisItem::class, $item->id);
         $this->assertNotNull($warm);
         $warmSession->close();
@@ -163,7 +165,7 @@ class RedisCacheTest extends TestCase
 
         // 换一个 Engine（模拟新进程），数据在另一个内存库里，但缓存应命中
         $second = $makeFactory();
-        $reader = $second->open_session();
+        $reader = $second->openSession();
         $found = $reader->get(RedisItem::class, $item->id);
         $this->assertNotNull($found, '应命中 Redis 里的缓存');
         $this->assertSame('甲', $found->name);

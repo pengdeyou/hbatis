@@ -98,7 +98,7 @@ class CacheTest extends TestCase
             ->engine($this->engine)
             ->registry($this->registry())
             ->build();
-        $this->factory->create_all();
+        $this->factory->createAll();
 
         // 建表后再开始记录 SQL，避免建表语句干扰计数
         $this->engine->on(
@@ -138,7 +138,7 @@ class CacheTest extends TestCase
 
     private function seedItem(string $name = '甲', int $qty = 1): CacheItem
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $item = new CacheItem();
         $item->name = $name;
         $item->qty = $qty;
@@ -153,12 +153,12 @@ class CacheTest extends TestCase
         $item = $this->seedItem();
         $this->sqls = [];
 
-        $first = $this->factory->open_session();
+        $first = $this->factory->openSession();
         $found = $first->get(CacheItem::class, $item->id);
         $this->assertNotNull($found);
         $this->assertSame(1, $this->selectCount());
 
-        $second = $this->factory->open_session();
+        $second = $this->factory->openSession();
         $cached = $second->get(CacheItem::class, $item->id);
         $this->assertNotNull($cached);
         $this->assertSame(1, $this->selectCount(), '第二个会话应命中二级缓存');
@@ -174,13 +174,13 @@ class CacheTest extends TestCase
         $this->seedItem('乙', 2);
         $this->sqls = [];
 
-        $session = $this->factory->open_session();
-        $rows = $session->query(CacheItem::class)->order_by('id')->all();
+        $session = $this->factory->openSession();
+        $rows = $session->query(CacheItem::class)->orderBy('id')->all();
         $this->assertCount(2, $rows);
         $this->assertSame(1, $this->selectCount());
 
-        $other = $this->factory->open_session();
-        $again = $other->query(CacheItem::class)->order_by('id')->all();
+        $other = $this->factory->openSession();
+        $again = $other->query(CacheItem::class)->orderBy('id')->all();
         $this->assertCount(2, $again);
         $this->assertSame(1, $this->selectCount(), '相同查询应命中二级缓存');
         $this->assertSame('甲', $again[0]->name);
@@ -194,13 +194,13 @@ class CacheTest extends TestCase
         $this->sqls = [];
 
         // 预热缓存
-        $warm = $this->factory->open_session();
+        $warm = $this->factory->openSession();
         $warm->get(CacheItem::class, $item->id);
         $this->assertSame(1, $this->selectCount());
         $warm->close();
 
         // 写入后整表失效
-        $writer = $this->factory->open_session();
+        $writer = $this->factory->openSession();
         $new = new CacheItem();
         $new->name = '乙';
         $new->qty = 2;
@@ -208,7 +208,7 @@ class CacheTest extends TestCase
         $writer->commit();
         $writer->close();
 
-        $reader = $this->factory->open_session();
+        $reader = $this->factory->openSession();
         $reader->get(CacheItem::class, $item->id);
         $this->assertSame(2, $this->selectCount(), '写入后应重新查库');
         $reader->close();
@@ -219,7 +219,7 @@ class CacheTest extends TestCase
         $item = $this->seedItem();
         $this->sqls = [];
 
-        $warm = $this->factory->open_session();
+        $warm = $this->factory->openSession();
         $warm->get(CacheItem::class, $item->id);
         $this->assertSame(1, $this->selectCount());
         $warm->close();
@@ -233,7 +233,7 @@ class CacheTest extends TestCase
             ])
         );
 
-        $reader = $this->factory->open_session();
+        $reader = $this->factory->openSession();
         $reader->get(CacheItem::class, $item->id);
         $this->assertSame(2, $this->selectCount(), '原生写入后应重新查库');
         $reader->close();
@@ -244,18 +244,18 @@ class CacheTest extends TestCase
         $item = $this->seedItem('原名');
         $this->sqls = [];
 
-        $warm = $this->factory->open_session();
-        $warm->query(CacheItem::class)->filter_by(['name' => '原名'])->all();
+        $warm = $this->factory->openSession();
+        $warm->query(CacheItem::class)->filterBy(['name' => '原名'])->all();
         $this->assertSame(1, $this->selectCount());
         $warm->close();
 
-        $updater = $this->factory->open_session();
-        $affected = $updater->query(CacheItem::class)->filter_by(['name' => '原名'])->update(['name' => '新名']);
+        $updater = $this->factory->openSession();
+        $affected = $updater->query(CacheItem::class)->filterBy(['name' => '原名'])->update(['name' => '新名']);
         $this->assertSame(1, $affected);
         $updater->close();
 
-        $reader = $this->factory->open_session();
-        $rows = $reader->query(CacheItem::class)->filter_by(['name' => '新名'])->all();
+        $reader = $this->factory->openSession();
+        $rows = $reader->query(CacheItem::class)->filterBy(['name' => '新名'])->all();
         $this->assertCount(1, $rows);
         $this->assertSame(2, $this->selectCount(), '更新后缓存应失效');
         $reader->close();
@@ -266,16 +266,16 @@ class CacheTest extends TestCase
         $item = $this->seedItem();
         $this->sqls = [];
 
-        $warm = $this->factory->open_session();
+        $warm = $this->factory->openSession();
         $warm->get(CacheItem::class, $item->id);
         $this->assertSame(1, $this->selectCount());
         $warm->close();
 
-        $writer = $this->factory->open_session();
-        $writer->bulk_save([new CacheItem(), new CacheItem()]);
+        $writer = $this->factory->openSession();
+        $writer->bulkSave([new CacheItem(), new CacheItem()]);
         $writer->close();
 
-        $reader = $this->factory->open_session();
+        $reader = $this->factory->openSession();
         $reader->get(CacheItem::class, $item->id);
         $this->assertSame(2, $this->selectCount(), '批量写入后应重新查库');
         $reader->close();
@@ -285,12 +285,12 @@ class CacheTest extends TestCase
     {
         $this->sqls = [];
 
-        $first = $this->factory->open_session();
+        $first = $this->factory->openSession();
         $this->assertNull($first->get(CacheItem::class, 999));
         $this->assertSame(1, $this->selectCount());
         $first->close();
 
-        $second = $this->factory->open_session();
+        $second = $this->factory->openSession();
         $this->assertNull($second->get(CacheItem::class, 999));
         $this->assertSame(1, $this->selectCount(), '查无此行也应缓存，避免重复往返');
         $second->close();
@@ -301,7 +301,7 @@ class CacheTest extends TestCase
         $item = $this->seedItem();
         $this->sqls = [];
 
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $session->begin();
         $session->get(CacheItem::class, $item->id);
         $session->rollback();
@@ -309,7 +309,7 @@ class CacheTest extends TestCase
         $session->close();
 
         // 事务内的结果没有进缓存，事务外仍需查库
-        $outside = $this->factory->open_session();
+        $outside = $this->factory->openSession();
         $outside->get(CacheItem::class, $item->id);
         $this->assertSame(2, $this->selectCount(), '事务内不写缓存');
         $outside->close();
@@ -318,7 +318,7 @@ class CacheTest extends TestCase
     public function testTenantIsolation(): void
     {
         TenantContext::call(1, function (): void {
-            $session = $this->factory->open_session();
+            $session = $this->factory->openSession();
             $item = new CacheTenanted();
             $item->name = '租户一的商品';
             $session->add($item);
@@ -328,13 +328,13 @@ class CacheTest extends TestCase
         $this->sqls = [];
 
         $tenantOne = TenantContext::call(1, function (): array {
-            return $this->factory->open_session()->query(CacheTenanted::class)->all();
+            return $this->factory->openSession()->query(CacheTenanted::class)->all();
         });
         $this->assertCount(1, $tenantOne);
         $this->assertSame(1, $this->selectCount());
 
         $tenantTwo = TenantContext::call(2, function (): array {
-            return $this->factory->open_session()->query(CacheTenanted::class)->all();
+            return $this->factory->openSession()->query(CacheTenanted::class)->all();
         });
         $this->assertCount(0, $tenantTwo, '不同租户不能共享缓存');
         $this->assertSame(2, $this->selectCount(), '不同租户必须各查一次库');
@@ -342,7 +342,7 @@ class CacheTest extends TestCase
 
     public function testEntityTypeIsolation(): void
     {
-        $session = $this->factory->open_session();
+        $session = $this->factory->openSession();
         $car = new CacheCar();
         $car->name = '小汽车';
         $car->doors = 4;
@@ -352,7 +352,7 @@ class CacheTest extends TestCase
         $this->sqls = [];
 
         // 子类查询
-        $bySubclass = $this->factory->open_session();
+        $bySubclass = $this->factory->openSession();
         $found = $bySubclass->get(CacheCar::class, $car->id);
         $this->assertNotNull($found);
         $this->assertSame(4, $found->doors);
@@ -360,7 +360,7 @@ class CacheTest extends TestCase
         $bySubclass->close();
 
         // 根类查同一行：键含实体类型，必须重新查库
-        $byRoot = $this->factory->open_session();
+        $byRoot = $this->factory->openSession();
         $root = $byRoot->get(CacheVehicle::class, $car->id);
         $this->assertNotNull($root);
         $this->assertSame(2, $this->selectCount(), '缓存键必须包含实体类型');
@@ -374,17 +374,17 @@ class CacheTest extends TestCase
             ->engine($engine)
             ->registry($this->registry())
             ->build();
-        $factory->create_all();
+        $factory->createAll();
         $this->assertNull($engine->getCache());
 
-        $session = $factory->open_session();
+        $session = $factory->openSession();
         $item = new CacheItem();
         $item->name = '无缓存';
         $session->add($item);
         $session->commit();
         $session->close();
 
-        $reader = $factory->open_session();
+        $reader = $factory->openSession();
         $this->assertNotNull($reader->get(CacheItem::class, $item->id));
         $this->assertNotNull($reader->get(CacheItem::class, $item->id));
         $reader->close();

@@ -66,7 +66,13 @@ class Session
     }
 
     /** 注册拦截器。 */
-    public function add_interceptor(SessionInterceptor $interceptor): self
+    /** @deprecated 用 {@see addInterceptor()} 代替。 */
+    public function add_interceptor(mixed ...$args): self
+    {
+        return $this->addInterceptor(...$args);
+    }
+
+    public function addInterceptor(SessionInterceptor $interceptor): self
     {
         $this->interceptors[] = $interceptor;
         return $this;
@@ -99,10 +105,10 @@ class Session
      */
     public function add(object $entity): object
     {
-        $metadata = $this->registry->metadata_for($entity::class);
-        $entity->bind_session($this);
+        $metadata = $this->registry->metadataFor($entity::class);
+        $entity->bindSession($this);
 
-        $primaryKey = $this->primary_key_value($metadata, $entity);
+        $primaryKey = $this->primaryKeyValue($metadata, $entity);
         if ($primaryKey !== null) {
             $existing = $this->identity_map_get($entity::class, $primaryKey);
             if ($existing !== null) {
@@ -121,8 +127,8 @@ class Session
     /** 标记删除（待 flush 时 DELETE）。 */
     public function delete(object $entity): void
     {
-        $metadata = $this->registry->metadata_for($entity::class);
-        $entity->bind_session($this);
+        $metadata = $this->registry->metadataFor($entity::class);
+        $entity->bindSession($this);
         $objectId = spl_object_id($entity);
         unset($this->inserts[$objectId], $this->updates[$objectId]);
         $this->deletes[$objectId] = $entity;
@@ -197,17 +203,17 @@ class Session
     {
         foreach (array_keys($this->inserts) as $objectId) {
             $entity = $this->inserts[$objectId];
-            $this->do_insert($this->connection_for($entity), $entity);
+            $this->do_insert($this->connectionFor($entity), $entity);
             unset($this->inserts[$objectId]);
         }
         foreach (array_keys($this->updates) as $objectId) {
             $entity = $this->updates[$objectId];
-            $this->do_update($this->connection_for($entity), $entity);
+            $this->do_update($this->connectionFor($entity), $entity);
             $this->snapshots[$objectId] = $this->snapshot($entity);
         }
         foreach (array_keys($this->deletes) as $objectId) {
             $entity = $this->deletes[$objectId];
-            $this->do_delete($this->connection_for($entity), $entity);
+            $this->do_delete($this->connectionFor($entity), $entity);
             unset($this->deletes[$objectId]);
         }
     }
@@ -217,7 +223,13 @@ class Session
      *
      * <p>默认所有写入都走主库连接；分片会话会按实体的分片键路由到对应分片。</p>
      */
-    public function connection_for(?object $entity = null): Connection
+    /** @deprecated 用 {@see connectionFor()} 代替。 */
+    public function connection_for(mixed ...$args): Connection
+    {
+        return $this->connectionFor(...$args);
+    }
+
+    public function connectionFor(?object $entity = null): Connection
     {
         return $this->connection();
     }
@@ -225,7 +237,7 @@ class Session
     /**
      * 重置会话的连接状态（克隆出独立会话时使用）。
      */
-    protected function reset_connection_state(): void
+    protected function resetConnectionState(): void
     {
         $this->connection = null;
         $this->readConnection = null;
@@ -237,9 +249,15 @@ class Session
      * <p>分片会话下：带实体时按实体分片路由；不带实体（mapping 级批量）时
      * 必须先固定分片，否则拒绝执行——避免数据写到错误的库。</p>
      */
-    public function bulk_connection_for(?object $entity = null): Connection
+    /** @deprecated 用 {@see bulkConnectionFor()} 代替。 */
+    public function bulk_connection_for(mixed ...$args): Connection
     {
-        return $this->connection_for($entity);
+        return $this->bulkConnectionFor(...$args);
+    }
+
+    public function bulkConnectionFor(?object $entity = null): Connection
+    {
+        return $this->connectionFor($entity);
     }
 
     /**
@@ -247,7 +265,13 @@ class Session
      *
      * <p>默认不分组（同一连接）；分片会话按分片 ID 分组。</p>
      */
-    public function bulk_group_key(object $entity): string
+    /** @deprecated 用 {@see bulkGroupKey()} 代替。 */
+    public function bulk_group_key(mixed ...$args): string
+    {
+        return $this->bulkGroupKey(...$args);
+    }
+
+    public function bulkGroupKey(object $entity): string
     {
         return '';
     }
@@ -301,7 +325,7 @@ class Session
     /** 按主键查找（先查一级缓存）。 */
     public function get(string $entityClass, mixed $id): ?object
     {
-        $metadata = $this->registry->metadata_for($entityClass);
+        $metadata = $this->registry->metadataFor($entityClass);
         $primaryKey = $metadata->getSinglePrimaryKey();
         if ($primaryKey === null) {
             throw HbatisException::mappingError('复合主键实体请使用 find_by_key：' . $entityClass);
@@ -310,7 +334,7 @@ class Session
         if ($cached !== null) {
             return $cached;
         }
-        $table = $this->table_of($metadata);
+        $table = $this->tableOf($metadata);
 
         // 二级缓存：跨会话共享，缓存原始行（命中后重新组装实体）
         $cache = $this->cache_backend($metadata);
@@ -324,17 +348,17 @@ class Session
             }
         }
 
-        $select = $this->entity_select($metadata)
+        $select = $this->entitySelect($metadata)
             ->where($table->c->{$primaryKey->column}->eq($id));
-        $softDelete = $this->soft_delete_condition($metadata, $table);
+        $softDelete = $this->softDeleteCondition($metadata, $table);
         if ($softDelete !== null) {
             $select->where($softDelete);
         }
-        $tenant = $this->tenant_condition($metadata, $table);
+        $tenant = $this->tenantCondition($metadata, $table);
         if ($tenant !== null) {
             $select->where($tenant);
         }
-        $result = $this->execute_read($select);
+        $result = $this->executeRead($select);
         $row = $result->first();
         if ($cache !== null && $cacheKey !== null) {
             $cache->set($table->getName(), $cacheKey, $row ?? []);
@@ -349,15 +373,21 @@ class Session
      * 按主键查找（支持复合主键）。
      *
      * <pre>{@code
-     * $session->find_by_key(OrderLine::class, ['order_id' => 1, 'sku' => 'A-1']);
+     * $session->findByKey(OrderLine::class, ['order_id' => 1, 'sku' => 'A-1']);
      * }</pre>
      *
      * @param array $key 属性名或列名 → 值
      */
-    public function find_by_key(string $entityClass, array $key): ?object
+    /** @deprecated 用 {@see findByKey()} 代替。 */
+    public function find_by_key(mixed ...$args): ?object
     {
-        $metadata = $this->registry->metadata_for($entityClass);
-        $table = $this->table_of($metadata);
+        return $this->findByKey(...$args);
+    }
+
+    public function findByKey(string $entityClass, array $key): ?object
+    {
+        $metadata = $this->registry->metadataFor($entityClass);
+        $table = $this->tableOf($metadata);
         $conditions = [];
         $values = [];
         foreach ($metadata->getPrimaryKeyColumns() as $column) {
@@ -383,15 +413,15 @@ class Session
         if ($cached !== null) {
             return $cached;
         }
-        $select = $this->entity_select($metadata);
+        $select = $this->entitySelect($metadata);
         foreach ($conditions as $condition) {
             $select->where($condition);
         }
-        $softDelete = $this->soft_delete_condition($metadata, $table);
+        $softDelete = $this->softDeleteCondition($metadata, $table);
         if ($softDelete !== null) {
             $select->where($softDelete);
         }
-        $tenant = $this->tenant_condition($metadata, $table);
+        $tenant = $this->tenantCondition($metadata, $table);
         if ($tenant !== null) {
             $select->where($tenant);
         }
@@ -407,7 +437,7 @@ class Session
             }
         }
 
-        $row = $this->execute_read($select)->first();
+        $row = $this->executeRead($select)->first();
         if ($cache !== null && $cacheKey !== null) {
             $cache->set($table->getName(), $cacheKey, $row ?? []);
         }
@@ -420,12 +450,18 @@ class Session
     /**
      * 构造实体查询：JOINED 子类自动 JOIN 根表，子类自动附加鉴别器条件。
      */
-    public function entity_select(EntityMetadata $metadata): Select
+    /** @deprecated 用 {@see entitySelect()} 代替。 */
+    public function entity_select(mixed ...$args): Select
     {
-        $table = $this->table_of($metadata);
-        $select = (new Select())->select_from($table);
+        return $this->entitySelect(...$args);
+    }
+
+    public function entitySelect(EntityMetadata $metadata): Select
+    {
+        $table = $this->tableOf($metadata);
+        $select = (new Select())->selectFrom($table);
         if ($metadata->isJoined() && !$metadata->isInheritanceRoot()) {
-            $physical = $metadata->physical_tables();
+            $physical = $metadata->physicalTables();
             $childTable = $physical[$metadata->tableName] ?? null;
             $primaryKey = $metadata->getSinglePrimaryKey();
             if ($childTable !== null && $primaryKey !== null) {
@@ -435,7 +471,7 @@ class Session
                 );
             }
         }
-        $discriminator = $this->discriminator_condition($metadata, $table);
+        $discriminator = $this->discriminatorCondition($metadata, $table);
         if ($discriminator !== null) {
             $select->where($discriminator);
         }
@@ -443,7 +479,13 @@ class Session
     }
 
     /** 鉴别器过滤条件。 */
-    public function discriminator_condition(EntityMetadata $metadata, Table $table): ?SqlElement
+    /** @deprecated 用 {@see discriminatorCondition()} 代替。 */
+    public function discriminator_condition(mixed ...$args): ?SqlElement
+    {
+        return $this->discriminatorCondition(...$args);
+    }
+
+    public function discriminatorCondition(EntityMetadata $metadata, Table $table): ?SqlElement
     {
         $column = $metadata->discriminatorColumn;
         if ($column === null || $metadata->discriminatorValue === null) {
@@ -476,7 +518,13 @@ class Session
      * @param array<int, array<string, mixed>> $rows 每行为「属性名 => 值」
      * @return int 受影响行数
      */
-    public function bulk_insert(string $entityClass, array $rows): int
+    /** @deprecated 用 {@see bulkInsert()} 代替。 */
+    public function bulk_insert(mixed ...$args): int
+    {
+        return $this->bulkInsert(...$args);
+    }
+
+    public function bulkInsert(string $entityClass, array $rows): int
     {
         return $this->bulk()->insert($entityClass, $rows);
     }
@@ -488,9 +536,15 @@ class Session
      * @param array<int, array<string, mixed>> $rows 每行为「属性名 => 值」
      * @return array<int, mixed> 与入参同序的新生成主键
      */
-    public function bulk_insert_with_ids(string $entityClass, array $rows): array
+    /** @deprecated 用 {@see bulkInsertWithIds()} 代替。 */
+    public function bulk_insert_with_ids(mixed ...$args): array
     {
-        return $this->bulk()->insert_with_ids($entityClass, $rows);
+        return $this->bulkInsertWithIds(...$args);
+    }
+
+    public function bulkInsertWithIds(string $entityClass, array $rows): array
+    {
+        return $this->bulk()->insertWithIds($entityClass, $rows);
     }
 
     /**
@@ -500,7 +554,13 @@ class Session
      * @param array<int, array<string, mixed>> $rows 每行须含全部主键属性
      * @return int 受影响行数
      */
-    public function bulk_update(string $entityClass, array $rows): int
+    /** @deprecated 用 {@see bulkUpdate()} 代替。 */
+    public function bulk_update(mixed ...$args): int
+    {
+        return $this->bulkUpdate(...$args);
+    }
+
+    public function bulkUpdate(string $entityClass, array $rows): int
     {
         return $this->bulk()->update($entityClass, $rows);
     }
@@ -511,7 +571,13 @@ class Session
      * @param object[] $entities 待保存的实体
      * @return int 受影响行数
      */
-    public function bulk_save(array $entities): int
+    /** @deprecated 用 {@see bulkSave()} 代替。 */
+    public function bulk_save(mixed ...$args): int
+    {
+        return $this->bulkSave(...$args);
+    }
+
+    public function bulkSave(array $entities): int
     {
         return $this->bulk()->save($entities);
     }
@@ -522,9 +588,15 @@ class Session
      * @param object[] $entities 待保存的实体
      * @return array<int, mixed> 主键值列表
      */
-    public function bulk_save_and_get_ids(array $entities): array
+    /** @deprecated 用 {@see bulkSaveAndGetIds()} 代替。 */
+    public function bulk_save_and_get_ids(mixed ...$args): array
     {
-        return $this->bulk()->save_and_get_ids($entities);
+        return $this->bulkSaveAndGetIds(...$args);
+    }
+
+    public function bulkSaveAndGetIds(array $entities): array
+    {
+        return $this->bulk()->saveAndGetIds($entities);
     }
 
     /**
@@ -533,7 +605,13 @@ class Session
      * @param object[] $entities 待删除的实体（须含主键值）
      * @return int 受影响行数
      */
-    public function bulk_remove(array $entities): int
+    /** @deprecated 用 {@see bulkRemove()} 代替。 */
+    public function bulk_remove(mixed ...$args): int
+    {
+        return $this->bulkRemove(...$args);
+    }
+
+    public function bulkRemove(array $entities): int
     {
         return $this->bulk()->remove($entities);
     }
@@ -543,9 +621,15 @@ class Session
      *
      * @return array<string, mixed> 列名 => 值
      */
-    public function prepare_entity_insert(object $entity, EntityMetadata $metadata): array
+    /** @deprecated 用 {@see prepareEntityInsert()} 代替。 */
+    public function prepare_entity_insert(mixed ...$args): array
     {
-        $entity->bind_session($this);
+        return $this->prepareEntityInsert(...$args);
+    }
+
+    public function prepareEntityInsert(object $entity, EntityMetadata $metadata): array
+    {
+        $entity->bindSession($this);
         $this->sync_foreign_keys($entity, $metadata);
         $this->prepare_insert_fields($entity, $metadata);
         return $this->insert_values($entity, $metadata);
@@ -554,19 +638,31 @@ class Session
     /**
      * 登记已持久化的实体：写入一级缓存与快照。
      */
-    public function register_persisted(object $entity, EntityMetadata $metadata): void
+    /** @deprecated 用 {@see registerPersisted()} 代替。 */
+    public function register_persisted(mixed ...$args): void
+    {
+        $this->registerPersisted(...$args);
+    }
+
+    public function registerPersisted(object $entity, EntityMetadata $metadata): void
     {
         $objectId = spl_object_id($entity);
         $this->snapshots[$objectId] = $this->snapshot($entity);
         $this->updates[$objectId] = $entity;
-        $key = $this->primary_key_value($metadata, $entity);
+        $key = $this->primaryKeyValue($metadata, $entity);
         if ($key !== null) {
             $this->identity_map_put($entity::class, $key, $entity);
         }
     }
 
     /** 由框架托管的列（版本号 / 审计列），不参与脏检查。 */
-    public function is_managed_column(EntityMetadata $metadata, ColumnMetadata $column): bool
+    /** @deprecated 用 {@see isManagedColumn()} 代替。 */
+    public function is_managed_column(mixed ...$args): bool
+    {
+        return $this->isManagedColumn(...$args);
+    }
+
+    public function isManagedColumn(EntityMetadata $metadata, ColumnMetadata $column): bool
     {
         foreach ([
             $metadata->versionColumn,
@@ -597,23 +693,29 @@ class Session
      *
      * <p>事务内不缓存；JOINED 继承跨多表不缓存。</p>
      */
-    public function execute_cached(EntityMetadata $metadata, Select $select): \Hbatis\Result
+    /** @deprecated 用 {@see executeCached()} 代替。 */
+    public function execute_cached(mixed ...$args): \Hbatis\Result
+    {
+        return $this->executeCached(...$args);
+    }
+
+    public function executeCached(EntityMetadata $metadata, Select $select): \Hbatis\Result
     {
         $cache = $this->cache_backend($metadata);
         if ($cache === null) {
-            return $this->execute_read($select);
+            return $this->executeRead($select);
         }
         $key = $this->list_cache_key($metadata, $select);
         if ($key === null) {
-            return $this->execute_read($select);
+            return $this->executeRead($select);
         }
-        $namespace = $this->table_of($metadata)->getName();
+        $namespace = $this->tableOf($metadata)->getName();
         $cached = $cache->get($namespace, $key);
         if (is_array($cached)) {
             $columnNames = $cached === [] ? [] : array_keys($cached[0]);
             return new \Hbatis\Result($columnNames, $cached, count($cached));
         }
-        $result = $this->execute_read($select);
+        $result = $this->executeRead($select);
         $rows = $result->all();
         if (count($rows) <= self::CACHE_MAX_ROWS) {
             $cache->set($namespace, $key, $rows);
@@ -679,12 +781,18 @@ class Session
      *
      * @param object[] $owners
      */
-    public function load_relationships_batch(array $owners, string $property): void
+    /** @deprecated 用 {@see loadRelationshipsBatch()} 代替。 */
+    public function load_relationships_batch(mixed ...$args): void
+    {
+        $this->loadRelationshipsBatch(...$args);
+    }
+
+    public function loadRelationshipsBatch(array $owners, string $property): void
     {
         if ($owners === []) {
             return;
         }
-        $metadata = $this->registry->metadata_for($owners[0]::class);
+        $metadata = $this->registry->metadataFor($owners[0]::class);
         $relationship = $metadata->getRelationship($property);
         if ($relationship === null) {
             throw HbatisException::mappingError('实体 ' . $metadata->entityClass . ' 没有关系 ' . $property);
@@ -705,14 +813,14 @@ class Session
         if ($columnMeta === null) {
             return;
         }
-        $targetMeta = $this->registry->metadata_for($relationship->target);
+        $targetMeta = $this->registry->metadataFor($relationship->target);
         $targetPrimaryKey = $targetMeta->getSinglePrimaryKey();
         if ($targetPrimaryKey === null) {
             return;
         }
         $ids = [];
         foreach ($owners as $owner) {
-            $value = $this->property_value($owner, $columnMeta->property);
+            $value = $this->propertyValue($owner, $columnMeta->property);
             if ($value !== null) {
                 $ids[] = $value;
             }
@@ -720,9 +828,9 @@ class Session
         if ($ids === []) {
             return;
         }
-        $targetTable = $this->table_of($targetMeta);
-        $result = $this->execute_read(
-            (new Select())->select_from($targetTable)
+        $targetTable = $this->tableOf($targetMeta);
+        $result = $this->executeRead(
+            (new Select())->selectFrom($targetTable)
                 ->where($targetTable->c->{$targetPrimaryKey->column}->in(array_values(array_unique($ids))))
         );
         $map = [];
@@ -731,13 +839,13 @@ class Session
             $map[(string) $row[$targetPrimaryKey->column]] = $target;
         }
         foreach ($owners as $owner) {
-            $value = $this->property_value($owner, $columnMeta->property);
+            $value = $this->propertyValue($owner, $columnMeta->property);
             if ($value === null) {
                 continue;
             }
             $target = $map[(string) $value] ?? null;
             if ($target !== null) {
-                $this->set_property_value($owner, $relationship->property, $target);
+                $this->setPropertyValue($owner, $relationship->property, $target);
             }
         }
     }
@@ -749,7 +857,7 @@ class Session
         if ($ownerPrimaryKey === null) {
             return;
         }
-        $targetMeta = $this->registry->metadata_for($relationship->target);
+        $targetMeta = $this->registry->metadataFor($relationship->target);
         $targetRelationship = $targetMeta->getRelationship($relationship->mappedBy ?? '');
         if ($targetRelationship === null) {
             return;
@@ -757,7 +865,7 @@ class Session
         $foreignKeyColumn = $this->foreign_key_column($targetMeta, $targetRelationship);
         $ids = [];
         foreach ($owners as $owner) {
-            $value = $this->property_value($owner, $ownerPrimaryKey->property);
+            $value = $this->propertyValue($owner, $ownerPrimaryKey->property);
             if ($value !== null) {
                 $ids[] = $value;
             }
@@ -765,19 +873,19 @@ class Session
         if ($ids === []) {
             return;
         }
-        $targetTable = $this->table_of($targetMeta);
-        $select = (new Select())->select_from($targetTable)
+        $targetTable = $this->tableOf($targetMeta);
+        $select = (new Select())->selectFrom($targetTable)
             ->where($targetTable->c->{$foreignKeyColumn}->in(array_values(array_unique($ids))));
         $this->apply_order_by($select, $targetMeta, $relationship->orderBy);
-        $result = $this->execute_read($select);
+        $result = $this->executeRead($select);
         $groups = [];
         foreach ($result->all() as $row) {
             $target = $this->hydrate($targetMeta, $row);
             $groups[(string) $row[$foreignKeyColumn]][] = $target;
         }
         foreach ($owners as $owner) {
-            $value = $this->property_value($owner, $ownerPrimaryKey->property);
-            $this->set_property_value(
+            $value = $this->propertyValue($owner, $ownerPrimaryKey->property);
+            $this->setPropertyValue(
                 $owner,
                 $relationship->property,
                 $value === null ? [] : ($groups[(string) $value] ?? [])
@@ -794,7 +902,7 @@ class Session
         }
         $ids = [];
         foreach ($owners as $owner) {
-            $value = $this->property_value($owner, $ownerPrimaryKey->property);
+            $value = $this->propertyValue($owner, $ownerPrimaryKey->property);
             if ($value !== null) {
                 $ids[] = $value;
             }
@@ -802,28 +910,28 @@ class Session
         if ($ids === []) {
             return;
         }
-        $targetMeta = $this->registry->metadata_for($relationship->target);
+        $targetMeta = $this->registry->metadataFor($relationship->target);
         $targetPrimaryKey = $targetMeta->getSinglePrimaryKey();
         if ($targetPrimaryKey === null) {
             return;
         }
-        $targetTable = $this->table_of($targetMeta);
+        $targetTable = $this->tableOf($targetMeta);
         $joinTable = new Table($relationship->joinTable ?? '');
-        $joinTable->append_column(new Column(
+        $joinTable->appendColumn(new Column(
             $relationship->joinColumns ?? '',
             new \Hbatis\Types\IntegerType()
         ));
-        $joinTable->append_column(new Column(
+        $joinTable->appendColumn(new Column(
             $relationship->inverseJoinColumns ?? '',
             new \Hbatis\Types\IntegerType()
         ));
         $select = (new Select())
             ->select($targetTable->c->{$targetPrimaryKey->column}->label('__fk__'))
-            ->select_from($targetTable)
+            ->selectFrom($targetTable)
             ->join($joinTable, $joinTable->c->{$relationship->inverseJoinColumns ?? ''}
                 ->eq($targetTable->c->{$targetPrimaryKey->column}))
             ->where($joinTable->c->{$relationship->joinColumns ?? ''}->in(array_values(array_unique($ids))));
-        $result = $this->execute_read($select);
+        $result = $this->executeRead($select);
         $groups = [];
         foreach ($result->all() as $row) {
             $ownerId = (string) $row['__fk__'];
@@ -834,8 +942,8 @@ class Session
             }
         }
         foreach ($owners as $owner) {
-            $value = $this->property_value($owner, $ownerPrimaryKey->property);
-            $this->set_property_value(
+            $value = $this->propertyValue($owner, $ownerPrimaryKey->property);
+            $this->setPropertyValue(
                 $owner,
                 $relationship->property,
                 $value === null ? [] : ($groups[(string) $value] ?? [])
@@ -846,13 +954,13 @@ class Session
     /** 刷新实体：用数据库最新状态覆盖当前值。 */
     public function refresh(object $entity): object
     {
-        $metadata = $this->registry->metadata_for($entity::class);
-        $table = $this->table_of($metadata);
-        $select = (new Select())->select_from($table);
+        $metadata = $this->registry->metadataFor($entity::class);
+        $table = $this->tableOf($metadata);
+        $select = (new Select())->selectFrom($table);
         foreach ($this->primary_key_conditions($metadata, $table, $entity) as $condition) {
             $select->where($condition);
         }
-        $tenant = $this->tenant_condition($metadata, $table);
+        $tenant = $this->tenantCondition($metadata, $table);
         if ($tenant !== null) {
             $select->where($tenant);
         }
@@ -862,7 +970,7 @@ class Session
         }
         foreach ($metadata->columns as $column) {
             if (array_key_exists($column->column, $row)) {
-                $this->set_property_value(
+                $this->setPropertyValue(
                     $entity,
                     $column->property,
                     $this->assign_value($entity, $column, $row[$column->column])
@@ -871,15 +979,21 @@ class Session
         }
         $this->snapshots[spl_object_id($entity)] = $this->snapshot($entity);
         if ($entity instanceof Model) {
-            $entity->clear_loaded_relations();
+            $entity->clearLoadedRelations();
         }
         return $entity;
     }
 
     /** 载入关系（懒加载）。 */
-    public function load_relationship(object $owner, RelationshipMetadata $relationship): mixed
+    /** @deprecated 用 {@see loadRelationship()} 代替。 */
+    public function load_relationship(mixed ...$args): mixed
     {
-        $ownerMeta = $this->registry->metadata_for($owner::class);
+        return $this->loadRelationship(...$args);
+    }
+
+    public function loadRelationship(object $owner, RelationshipMetadata $relationship): mixed
+    {
+        $ownerMeta = $this->registry->metadataFor($owner::class);
         return match ($relationship->kind) {
             RelationshipMetadata::MANY_TO_ONE => $this->load_to_one($owner, $ownerMeta, $relationship),
             RelationshipMetadata::ONE_TO_MANY => $this->load_to_many($owner, $ownerMeta, $relationship),
@@ -896,7 +1010,7 @@ class Session
         if ($columnMeta === null) {
             return null;
         }
-        $value = $this->property_value($owner, $columnMeta->property);
+        $value = $this->propertyValue($owner, $columnMeta->property);
         if ($value === null) {
             return null;
         }
@@ -910,22 +1024,22 @@ class Session
         if ($ownerPrimaryKey === null) {
             throw HbatisException::mappingError('复合主键暂不支持关系加载：' . $ownerMeta->entityClass);
         }
-        $ownerId = $this->property_value($owner, $ownerPrimaryKey->property);
+        $ownerId = $this->propertyValue($owner, $ownerPrimaryKey->property);
         if ($ownerId === null) {
             return [];
         }
-        $targetMeta = $this->registry->metadata_for($relationship->target);
+        $targetMeta = $this->registry->metadataFor($relationship->target);
         $targetRelationship = $targetMeta->getRelationship($relationship->mappedBy ?? '');
         if ($targetRelationship === null) {
             throw HbatisException::mappingError(
                 '目标实体 ' . $targetMeta->entityClass . ' 上没有关系 ' . $relationship->mappedBy);
         }
         $foreignKeyColumn = $this->foreign_key_column($targetMeta, $targetRelationship);
-        $targetTable = $this->table_of($targetMeta);
-        $select = (new Select())->select_from($targetTable)
+        $targetTable = $this->tableOf($targetMeta);
+        $select = (new Select())->selectFrom($targetTable)
             ->where($targetTable->c->{$foreignKeyColumn}->eq($ownerId));
         $this->apply_order_by($select, $targetMeta, $relationship->orderBy);
-        $result = $this->execute_read($select);
+        $result = $this->executeRead($select);
         $items = [];
         foreach ($result->all() as $row) {
             $items[] = $this->hydrate($targetMeta, $row);
@@ -940,26 +1054,26 @@ class Session
         if ($ownerPrimaryKey === null) {
             throw HbatisException::mappingError('复合主键暂不支持关系加载：' . $ownerMeta->entityClass);
         }
-        $ownerId = $this->property_value($owner, $ownerPrimaryKey->property);
+        $ownerId = $this->propertyValue($owner, $ownerPrimaryKey->property);
         if ($ownerId === null) {
             return [];
         }
-        $targetMeta = $this->registry->metadata_for($relationship->target);
-        $targetTable = $this->table_of($targetMeta);
+        $targetMeta = $this->registry->metadataFor($relationship->target);
+        $targetTable = $this->tableOf($targetMeta);
         $targetPrimaryKey = $targetMeta->getSinglePrimaryKey();
         if ($targetPrimaryKey === null) {
             throw HbatisException::mappingError('复合主键暂不支持关系加载：' . $targetMeta->entityClass);
         }
         $joinTable = new Table($relationship->joinTable ?? '');
-        $joinTable->append_column(new Column($relationship->joinColumns ?? '', new \Hbatis\Types\IntegerType()));
-        $joinTable->append_column(new Column($relationship->inverseJoinColumns ?? '', new \Hbatis\Types\IntegerType()));
+        $joinTable->appendColumn(new Column($relationship->joinColumns ?? '', new \Hbatis\Types\IntegerType()));
+        $joinTable->appendColumn(new Column($relationship->inverseJoinColumns ?? '', new \Hbatis\Types\IntegerType()));
 
         $select = (new Select())
-            ->select_from($targetTable)
+            ->selectFrom($targetTable)
             ->join($joinTable, $joinTable->c->{$relationship->inverseJoinColumns ?? ''}
                 ->eq($targetTable->c->{$targetPrimaryKey->column}))
             ->where($joinTable->c->{$relationship->joinColumns ?? ''}->eq($ownerId));
-        $result = $this->execute_read($select);
+        $result = $this->executeRead($select);
         $items = [];
         foreach ($result->all() as $row) {
             $items[] = $this->hydrate($targetMeta, $row);
@@ -973,9 +1087,9 @@ class Session
         if ($relationship->foreignKey !== null) {
             return $relationship->foreignKey;
         }
-        $targetMeta = $this->registry->metadata_for($relationship->target);
+        $targetMeta = $this->registry->metadataFor($relationship->target);
         $shortName = (new \ReflectionClass($relationship->target))->getShortName();
-        return $this->registry->snake_case($shortName) . '_id';
+        return $this->registry->snakeCase($shortName) . '_id';
     }
 
     /** 排序。 */
@@ -984,13 +1098,13 @@ class Session
         if ($orderBy === null || trim($orderBy) === '') {
             return;
         }
-        $table = $this->table_of($metadata);
+        $table = $this->tableOf($metadata);
         foreach (explode(',', $orderBy) as $part) {
             $pieces = preg_split('/\s+/', trim($part)) ?: [];
             $column = $pieces[0] ?? '';
             $descending = isset($pieces[1]) && strtolower($pieces[1]) === 'desc';
             $ref = $table->c->{$column};
-            $select->order_by($descending ? $ref->desc() : $ref->asc());
+            $select->orderBy($descending ? $ref->desc() : $ref->asc());
         }
     }
 
@@ -999,7 +1113,7 @@ class Session
     /** 执行写入。 */
     private function do_insert(Connection $connection, object $entity): void
     {
-        $metadata = $this->registry->metadata_for($entity::class);
+        $metadata = $this->registry->metadataFor($entity::class);
         foreach ($this->interceptors as $interceptor) {
             $interceptor->before_insert($this, $entity);
         }
@@ -1009,7 +1123,7 @@ class Session
         if ($metadata->isJoined()) {
             $this->do_insert_joined($connection, $entity, $metadata);
         } else {
-            $table = $this->table_of($metadata);
+            $table = $this->tableOf($metadata);
             $values = $this->insert_values($entity, $metadata);
             if ($metadata->discriminatorValue !== null && $metadata->discriminatorColumn !== null) {
                 // SINGLE_TABLE 子类：写入鉴别器值
@@ -1022,7 +1136,7 @@ class Session
         $this->snapshots[$objectId] = $this->snapshot($entity);
         // 登记为已加载对象：后续修改会被脏检查捕获
         $this->updates[$objectId] = $entity;
-        $key = $this->primary_key_value($metadata, $entity);
+        $key = $this->primaryKeyValue($metadata, $entity);
         if ($key !== null) {
             $this->identity_map_put($entity::class, $key, $entity);
         }
@@ -1044,12 +1158,12 @@ class Session
                 }
             }
             if ($column->autoincrement) {
-                $value = $this->property_value($entity, $column->property);
+                $value = $this->propertyValue($entity, $column->property);
                 if ($value === null) {
                     continue;
                 }
             }
-            $value = $this->property_value($entity, $column->property);
+            $value = $this->propertyValue($entity, $column->property);
             $values[$column->column] = $value === null ? null : $column->type->convert($value);
         }
         return $values;
@@ -1062,12 +1176,12 @@ class Session
         if ($primaryKey === null || !$primaryKey->autoincrement) {
             return;
         }
-        if ($this->property_value($entity, $primaryKey->property) !== null) {
+        if ($this->propertyValue($entity, $primaryKey->property) !== null) {
             return;
         }
         $generated = $result->lastInsertId();
         if ($generated !== null) {
-            $this->set_property_value($entity, $primaryKey->property, $primaryKey->type->convert($generated));
+            $this->setPropertyValue($entity, $primaryKey->property, $primaryKey->type->convert($generated));
         }
     }
 
@@ -1076,7 +1190,7 @@ class Session
      */
     private function do_insert_joined(Connection $connection, object $entity, EntityMetadata $metadata): void
     {
-        $physical = $metadata->physical_tables();
+        $physical = $metadata->physicalTables();
         $rootName = $metadata->rootTableName ?? $metadata->tableName;
         $ordered = $metadata->physicalTableNames();
 
@@ -1097,7 +1211,7 @@ class Session
                 // 子表主键复用根表生成的值
                 $primaryKey = $metadata->getSinglePrimaryKey();
                 if ($primaryKey !== null) {
-                    $id = $this->property_value($entity, $primaryKey->property);
+                    $id = $this->propertyValue($entity, $primaryKey->property);
                     if ($id !== null) {
                         $values[$primaryKey->column] = $primaryKey->type->convert($id);
                     }
@@ -1119,26 +1233,26 @@ class Session
     {
         if ($metadata->tenantColumn !== null) {
             $tenant = TenantContext::get();
-            if ($tenant !== null && $this->property_value($entity, $metadata->tenantColumn->property) === null) {
-                $this->set_property_value($entity, $metadata->tenantColumn->property, $tenant);
+            if ($tenant !== null && $this->propertyValue($entity, $metadata->tenantColumn->property) === null) {
+                $this->setPropertyValue($entity, $metadata->tenantColumn->property, $tenant);
             }
         }
         if ($metadata->versionColumn !== null) {
-            $current = $this->property_value($entity, $metadata->versionColumn->property);
+            $current = $this->propertyValue($entity, $metadata->versionColumn->property);
             if ($current === null) {
-                $this->set_property_value($entity, $metadata->versionColumn->property, $metadata->versionInitial);
+                $this->setPropertyValue($entity, $metadata->versionColumn->property, $metadata->versionInitial);
             }
         }
         $now = new \DateTimeImmutable();
         if ($metadata->createdAtColumn !== null) {
-            $this->set_property_value(
+            $this->setPropertyValue(
                 $entity,
                 $metadata->createdAtColumn->property,
                 $this->audit_value($entity, $metadata->createdAtColumn->property, $now)
             );
         }
         if ($metadata->updatedAtColumn !== null) {
-            $this->set_property_value(
+            $this->setPropertyValue(
                 $entity,
                 $metadata->updatedAtColumn->property,
                 $this->audit_value($entity, $metadata->updatedAtColumn->property, $now)
@@ -1166,7 +1280,7 @@ class Session
         if ($ownerPrimaryKey === null) {
             return;
         }
-        $ownerId = $this->property_value($entity, $ownerPrimaryKey->property);
+        $ownerId = $this->propertyValue($entity, $ownerPrimaryKey->property);
         if ($ownerId === null) {
             return;
         }
@@ -1178,17 +1292,17 @@ class Session
             if (!is_array($value) && !$value instanceof \Traversable) {
                 continue;
             }
-            $targetMeta = $this->registry->metadata_for($relationship->target);
+            $targetMeta = $this->registry->metadataFor($relationship->target);
             $targetPrimaryKey = $targetMeta->getSinglePrimaryKey();
             if ($targetPrimaryKey === null) {
                 continue;
             }
             $joinTable = new Table($relationship->joinTable ?? '');
-            $joinTable->append_column(new Column(
+            $joinTable->appendColumn(new Column(
                 $relationship->joinColumns ?? '',
                 new \Hbatis\Types\IntegerType()
             ));
-            $joinTable->append_column(new Column(
+            $joinTable->appendColumn(new Column(
                 $relationship->inverseJoinColumns ?? '',
                 new \Hbatis\Types\IntegerType()
             ));
@@ -1196,7 +1310,7 @@ class Session
                 if (!is_object($target)) {
                     continue;
                 }
-                $targetId = $this->property_value($target, $targetPrimaryKey->property);
+                $targetId = $this->propertyValue($target, $targetPrimaryKey->property);
                 if ($targetId === null) {
                     continue;
                 }
@@ -1211,7 +1325,7 @@ class Session
     /** 执行更新（只写变化的列；JOINED 按物理表分组）。 */
     private function do_update(Connection $connection, object $entity): void
     {
-        $metadata = $this->registry->metadata_for($entity::class);
+        $metadata = $this->registry->metadataFor($entity::class);
         foreach ($this->interceptors as $interceptor) {
             $interceptor->before_update($this, $entity);
         }
@@ -1221,11 +1335,11 @@ class Session
         // 收集变化的列：列元数据
         $changedColumns = [];
         foreach ($metadata->columns as $column) {
-            if ($column->primaryKey || $this->is_managed_column($metadata, $column)) {
+            if ($column->primaryKey || $this->isManagedColumn($metadata, $column)) {
                 continue;
             }
             $old = $snapshot[$column->column] ?? null;
-            $new = $this->property_value($entity, $column->property);
+            $new = $this->propertyValue($entity, $column->property);
             if ($old !== $new) {
                 $changedColumns[] = $column;
             }
@@ -1234,7 +1348,7 @@ class Session
         if ($metadata->updatedAtColumn !== null) {
             $now = new \DateTimeImmutable();
             $value = $this->audit_value($entity, $metadata->updatedAtColumn->property, $now);
-            $this->set_property_value($entity, $metadata->updatedAtColumn->property, $value);
+            $this->setPropertyValue($entity, $metadata->updatedAtColumn->property, $value);
             $updatedAt = [$metadata->updatedAtColumn, $value];
         }
 
@@ -1262,10 +1376,10 @@ class Session
                 $versionColumn, $oldVersion, $newVersion
             );
         } else {
-            $table = $this->table_of($metadata);
+            $table = $this->tableOf($metadata);
             $update = new Update($table);
             foreach ($changedColumns as $column) {
-                $new = $this->property_value($entity, $column->property);
+                $new = $this->propertyValue($entity, $column->property);
                 $update->set($column->column, $new === null ? null : $column->type->convert($new));
             }
             if ($updatedAt !== null) {
@@ -1288,10 +1402,10 @@ class Session
             if ($affected === 0) {
                 throw OptimisticLockException::conflict(
                     $metadata->entityClass,
-                    $this->primary_key_value($metadata, $entity)
+                    $this->primaryKeyValue($metadata, $entity)
                 );
             }
-            $this->set_property_value($entity, $versionColumn->property, $newVersion);
+            $this->setPropertyValue($entity, $versionColumn->property, $newVersion);
         }
         foreach ($this->interceptors as $interceptor) {
             $interceptor->after_update($this, $entity);
@@ -1311,7 +1425,7 @@ class Session
         mixed $oldVersion,
         mixed $newVersion,
     ): int {
-        $physical = $metadata->physical_tables();
+        $physical = $metadata->physicalTables();
         $rootName = $metadata->rootTableName ?? $metadata->tableName;
         $groups = [];
         foreach ($changedColumns as $column) {
@@ -1335,7 +1449,7 @@ class Session
             foreach ($items as $item) {
                 /** @var ColumnMetadata $column */
                 $column = $item[0];
-                $value = $item[1] ?? $this->property_value($entity, $column->property);
+                $value = $item[1] ?? $this->propertyValue($entity, $column->property);
                 $update->set($column->column, $value === null ? null : $column->type->convert($value));
                 if (isset($item[2])) {
                     $update->where($table->c->{$column->column}->eq($item[2]));
@@ -1343,7 +1457,7 @@ class Session
             }
             $primaryKey = $metadata->getSinglePrimaryKey();
             if ($primaryKey !== null) {
-                $id = $this->property_value($entity, $primaryKey->property);
+                $id = $this->propertyValue($entity, $primaryKey->property);
                 if ($id !== null) {
                     $update->where($table->c->{$primaryKey->column}->eq($id));
                 }
@@ -1364,7 +1478,7 @@ class Session
     ): array {
         $conditions = [];
         foreach ($metadata->getPrimaryKeyColumns() as $column) {
-            $value = $this->property_value($entity, $column->property);
+            $value = $this->propertyValue($entity, $column->property);
             if ($value === null) {
                 throw HbatisException::mappingError(
                     '实体没有主键值，拒绝执行写操作：' . $metadata->entityClass);
@@ -1385,13 +1499,13 @@ class Session
     /** 执行删除（启用逻辑删除时改为置位标记列）。 */
     private function do_delete(Connection $connection, object $entity): void
     {
-        $metadata = $this->registry->metadata_for($entity::class);
+        $metadata = $this->registry->metadataFor($entity::class);
         foreach ($this->interceptors as $interceptor) {
             $interceptor->before_delete($this, $entity);
         }
-        $table = $this->table_of($metadata);
+        $table = $this->tableOf($metadata);
         $primaryKey = $metadata->getSinglePrimaryKey();
-        $id = $primaryKey !== null ? $this->property_value($entity, $primaryKey->property) : null;
+        $id = $primaryKey !== null ? $this->propertyValue($entity, $primaryKey->property) : null;
 
         if ($metadata->softDeleteColumn !== null) {
             // 逻辑删除只置位标记列所在表
@@ -1400,7 +1514,7 @@ class Session
                     ?? ($metadata->rootTableName ?? $metadata->tableName))
                 : $metadata->tableName;
             $target = $metadata->isJoined()
-                ? ($metadata->physical_tables()[$flagTable] ?? $table)
+                ? ($metadata->physicalTables()[$flagTable] ?? $table)
                 : $table;
             $update = new Update($target);
             $update->set(
@@ -1411,14 +1525,14 @@ class Session
                 $update->where($condition);
             }
             $connection->execute($update);
-            $this->set_property_value(
+            $this->setPropertyValue(
                 $entity,
                 $metadata->softDeleteColumn->property,
                 $metadata->softDeleteColumn->type->fetch($metadata->softDeleteValue)
             );
         } elseif ($metadata->isJoined()) {
             // JOINED 物理删除：先删子表，最后删根表（满足外键约束）
-            $physical = $metadata->physical_tables();
+            $physical = $metadata->physicalTables();
             $rootName = $metadata->rootTableName ?? $metadata->tableName;
             foreach (array_reverse($metadata->physicalTableNames()) as $tableName) {
                 $target = $physical[$tableName] ?? null;
@@ -1438,7 +1552,7 @@ class Session
             }
             $connection->execute($delete);
         }
-        $key = $this->identity_key($this->primary_key_value($metadata, $entity));
+        $key = $this->identity_key($this->primaryKeyValue($metadata, $entity));
         unset($this->identityMap[$entity::class][$key]);
         foreach ($this->interceptors as $interceptor) {
             $interceptor->after_delete($this, $entity);
@@ -1452,12 +1566,12 @@ class Session
      */
     public function restore(object $entity): object
     {
-        $metadata = $this->registry->metadata_for($entity::class);
+        $metadata = $this->registry->metadataFor($entity::class);
         if ($metadata->softDeleteColumn === null) {
             throw HbatisException::mappingError(
                 '实体没有启用逻辑删除：' . $metadata->entityClass);
         }
-        $table = $this->table_of($metadata);
+        $table = $this->tableOf($metadata);
         $update = new Update($table);
         $update->set(
             $metadata->softDeleteColumn->column,
@@ -1467,7 +1581,7 @@ class Session
             $update->where($condition);
         }
         $this->connection()->execute($update);
-        $this->set_property_value(
+        $this->setPropertyValue(
             $entity,
             $metadata->softDeleteColumn->property,
             $metadata->softDeleteColumn->type->fetch($metadata->activeValue)
@@ -1478,7 +1592,13 @@ class Session
     }
 
     /** 逻辑删除过滤条件（实体未启用逻辑删除时返回 null）。 */
-    public function soft_delete_condition(EntityMetadata $metadata, Table $table): ?SqlElement
+    /** @deprecated 用 {@see softDeleteCondition()} 代替。 */
+    public function soft_delete_condition(mixed ...$args): ?SqlElement
+    {
+        return $this->softDeleteCondition(...$args);
+    }
+
+    public function softDeleteCondition(EntityMetadata $metadata, Table $table): ?SqlElement
     {
         $column = $metadata->softDeleteColumn;
         if ($column === null) {
@@ -1490,7 +1610,13 @@ class Session
     /**
      * 租户过滤条件。实体启用租户隔离但未设置租户上下文时抛错，避免跨租户泄漏。
      */
-    public function tenant_condition(EntityMetadata $metadata, Table $table): ?SqlElement
+    /** @deprecated 用 {@see tenantCondition()} 代替。 */
+    public function tenant_condition(mixed ...$args): ?SqlElement
+    {
+        return $this->tenantCondition(...$args);
+    }
+
+    public function tenantCondition(EntityMetadata $metadata, Table $table): ?SqlElement
     {
         $column = $metadata->tenantColumn;
         if ($column === null) {
@@ -1520,25 +1646,31 @@ class Session
             if ($columnMeta === null) {
                 continue;
             }
-            if ($this->property_value($entity, $columnMeta->property) !== null) {
+            if ($this->propertyValue($entity, $columnMeta->property) !== null) {
                 continue;
             }
-            $targetMeta = $this->registry->metadata_for($value::class);
+            $targetMeta = $this->registry->metadataFor($value::class);
             $targetPrimaryKey = $targetMeta->getSinglePrimaryKey();
             if ($targetPrimaryKey === null) {
                 continue;
             }
-            $targetId = $this->property_value($value, $targetPrimaryKey->property);
+            $targetId = $this->propertyValue($value, $targetPrimaryKey->property);
             if ($targetId !== null) {
-                $this->set_property_value($entity, $columnMeta->property, $targetId);
+                $this->setPropertyValue($entity, $columnMeta->property, $targetId);
             }
         }
     }
 
     /** 实体 → 逻辑 Table（JOINED 下使用根表名，列访问器路由到各物理表）。 */
-    public function table_of(EntityMetadata $metadata): Table
+    /** @deprecated 用 {@see tableOf()} 代替。 */
+    public function table_of(mixed ...$args): Table
     {
-        $physical = $metadata->physical_tables();
+        return $this->tableOf(...$args);
+    }
+
+    public function tableOf(EntityMetadata $metadata): Table
+    {
+        $physical = $metadata->physicalTables();
         $rootName = $metadata->isJoined() ? ($metadata->rootTableName ?? $metadata->tableName) : $metadata->tableName;
         $main = $physical[$rootName] ?? reset($physical);
         if ($main === false) {
@@ -1548,7 +1680,7 @@ class Session
         // 主表补齐全部列（供 findColumn / getType 解析）
         foreach ($metadata->columns as $column) {
             if ($main->findColumn($column->column) === null) {
-                $main->append_column(new \Hbatis\Schema\Column(
+                $main->appendColumn(new \Hbatis\Schema\Column(
                     $column->column,
                     $column->type,
                     $column->primaryKey,
@@ -1561,7 +1693,7 @@ class Session
         }
         if ($metadata->discriminatorColumn !== null
             && $main->findColumn($metadata->discriminatorColumn->column) === null) {
-            $main->append_column(new \Hbatis\Schema\Column(
+            $main->appendColumn(new \Hbatis\Schema\Column(
                 $metadata->discriminatorColumn->column,
                 $metadata->discriminatorColumn->type,
                 false,
@@ -1589,20 +1721,20 @@ class Session
         if ($metadata->isInheritanceRoot() && $metadata->discriminatorColumn !== null) {
             $discColumn = $metadata->discriminatorColumn->column;
             if (isset($row[$discColumn])) {
-                $subClass = $this->registry->discriminator_class(
+                $subClass = $this->registry->discriminatorClass(
                     $metadata->entityClass,
                     (string) $row[$discColumn]
                 );
                 if ($subClass !== null && $subClass !== $metadata->entityClass) {
-                    $subMeta = $this->registry->metadata_for($subClass);
+                    $subMeta = $this->registry->metadataFor($subClass);
                     if ($subMeta->isJoined()) {
                         // JOINED：补查子类特有列
                         $primaryKey = $metadata->getSinglePrimaryKey();
                         if ($primaryKey !== null && isset($row[$primaryKey->column])) {
                             $id = $row[$primaryKey->column];
-                            $subTable = $this->table_of($subMeta);
-                            $fullRow = $this->execute_read(
-                                $this->entity_select($subMeta)
+                            $subTable = $this->tableOf($subMeta);
+                            $fullRow = $this->executeRead(
+                                $this->entitySelect($subMeta)
                                     ->where($subTable->c->{$primaryKey->column}->eq($id))
                             )->first();
                             if ($fullRow !== null) {
@@ -1626,13 +1758,13 @@ class Session
         $reflection = new \ReflectionClass($metadata->entityClass);
         $entity = $reflection->newInstanceWithoutConstructor();
         if ($entity instanceof Model) {
-            $entity->bind_session($this);
+            $entity->bindSession($this);
         }
         foreach ($metadata->columns as $column) {
             if (!array_key_exists($column->column, $row)) {
                 continue;
             }
-            $this->set_property_value(
+            $this->setPropertyValue(
                 $entity,
                 $column->property,
                 $this->assign_value($entity, $column, $row[$column->column])
@@ -1646,7 +1778,7 @@ class Session
         $objectId = spl_object_id($entity);
         $this->snapshots[$objectId] = $this->snapshot($entity);
         $this->updates[$objectId] = $entity;
-        $key = $this->primary_key_value($metadata, $entity);
+        $key = $this->primaryKeyValue($metadata, $entity);
         if ($key !== null) {
             $this->identity_map_put($metadata->entityClass, $key, $entity);
         }
@@ -1675,7 +1807,13 @@ class Session
     }
 
     /** 属性当前值。 */
-    public function property_value(object $entity, string $property): mixed
+    /** @deprecated 用 {@see propertyValue()} 代替。 */
+    public function property_value(mixed ...$args): mixed
+    {
+        return $this->propertyValue(...$args);
+    }
+
+    public function propertyValue(object $entity, string $property): mixed
     {
         $reflection = new \ReflectionProperty($entity, $property);
         if (!$reflection->isInitialized($entity)) {
@@ -1685,7 +1823,13 @@ class Session
     }
 
     /** 写属性（字符串值写入 DateTimeInterface 属性时自动转对象）。 */
-    public function set_property_value(object $entity, string $property, mixed $value): void
+    /** @deprecated 用 {@see setPropertyValue()} 代替。 */
+    public function set_property_value(mixed ...$args): void
+    {
+        $this->setPropertyValue(...$args);
+    }
+
+    public function setPropertyValue(object $entity, string $property, mixed $value): void
     {
         $reflection = new \ReflectionProperty($entity, $property);
         if ($value !== null && is_string($value)) {
@@ -1707,21 +1851,27 @@ class Session
     /** 原值快照。 */
     private function snapshot(object $entity): array
     {
-        $metadata = $this->registry->metadata_for($entity::class);
+        $metadata = $this->registry->metadataFor($entity::class);
         $snapshot = [];
         foreach ($metadata->columns as $column) {
-            $snapshot[$column->column] = $this->property_value($entity, $column->property);
+            $snapshot[$column->column] = $this->propertyValue($entity, $column->property);
         }
         return $snapshot;
     }
 
     /** 实体主键值。 */
-    public function primary_key_value(EntityMetadata $metadata, object $entity): mixed
+    /** @deprecated 用 {@see primaryKeyValue()} 代替。 */
+    public function primary_key_value(mixed ...$args): mixed
+    {
+        return $this->primaryKeyValue(...$args);
+    }
+
+    public function primaryKeyValue(EntityMetadata $metadata, object $entity): mixed
     {
         if ($metadata->isCompositeKey()) {
             $parts = [];
             foreach ($metadata->primaryKeys as $property) {
-                $value = $this->property_value($entity, $property);
+                $value = $this->propertyValue($entity, $property);
                 if ($value === null) {
                     return null;
                 }
@@ -1729,7 +1879,7 @@ class Session
             }
             return implode('#', $parts);
         }
-        return $this->property_value($entity, $metadata->primaryKeys[0]);
+        return $this->propertyValue($entity, $metadata->primaryKeys[0]);
     }
 
     private function identity_key(mixed $id): string
@@ -1739,7 +1889,7 @@ class Session
 
     private function identity_map_get(string $entityClass, mixed $id): ?object
     {
-        foreach ($this->identity_cache_keys($entityClass, $id) as $key) {
+        foreach ($this->identityCacheKeys($entityClass, $id) as $key) {
             $cached = $this->identityMap[$entityClass][$key] ?? null;
             if ($cached !== null) {
                 return $cached;
@@ -1750,7 +1900,7 @@ class Session
 
     private function identity_map_put(string $entityClass, mixed $id, object $entity): void
     {
-        $this->identityMap[$entityClass][$this->identity_cache_key($entityClass, $id, $entity)] = $entity;
+        $this->identityMap[$entityClass][$this->identityCacheKey($entityClass, $id, $entity)] = $entity;
     }
 
     /**
@@ -1760,7 +1910,7 @@ class Session
      *
      * @return string[]
      */
-    protected function identity_cache_keys(string $entityClass, mixed $id): array
+    protected function identityCacheKeys(string $entityClass, mixed $id): array
     {
         return [$this->identity_key($id)];
     }
@@ -1770,7 +1920,7 @@ class Session
      *
      * <p>分片会话按实体所属分片生成不同的键，避免跨分片主键相同时互相覆盖。</p>
      */
-    protected function identity_cache_key(string $entityClass, mixed $id, object $entity): string
+    protected function identityCacheKey(string $entityClass, mixed $id, object $entity): string
     {
         return $this->identity_key($id);
     }
@@ -1792,7 +1942,13 @@ class Session
      *
      * <p>事务内一律使用主库连接（事务只能落在主库上）。</p>
      */
-    public function read_connection(): Connection
+    /** @deprecated 用 {@see readConnection()} 代替。 */
+    public function read_connection(mixed ...$args): Connection
+    {
+        return $this->readConnection(...$args);
+    }
+
+    public function readConnection(): Connection
     {
         if ($this->closed) {
             throw HbatisException::invalidTransactionState('会话已关闭');
@@ -1839,9 +1995,15 @@ class Session
     }
 
     /** 执行只读语句（走从库路由）。 */
-    public function execute_read(SqlElement $statement): \Hbatis\Result
+    /** @deprecated 用 {@see executeRead()} 代替。 */
+    public function execute_read(mixed ...$args): \Hbatis\Result
     {
-        return $this->read_connection()->execute($statement);
+        return $this->executeRead(...$args);
+    }
+
+    public function executeRead(SqlElement $statement): \Hbatis\Result
+    {
+        return $this->readConnection()->execute($statement);
     }
 
     /** 关闭会话。 */

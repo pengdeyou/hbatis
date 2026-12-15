@@ -13,7 +13,7 @@ use Hbatis\Orm\Sharding\ShardedSession;
  *
  * <pre>{@code
  * $factory = SessionFactory::builder()->engine($engine)->build();
- * $session = $factory->open_session();
+ * $session = $factory->openSession();
  * }</pre>
  */
 class SessionFactory
@@ -58,7 +58,13 @@ class SessionFactory
     }
 
     /** 打开会话（配置了分片时返回分片会话）。 */
-    public function open_session(): Session
+    /** @deprecated 用 {@see openSession()} 代替。 */
+    public function open_session(mixed ...$args): Session
+    {
+        return $this->openSession(...$args);
+    }
+
+    public function openSession(): Session
     {
         if ($this->shards !== []) {
             if ($this->shardColumn === null) {
@@ -83,11 +89,17 @@ class SessionFactory
     }
 
     /** 按实体元数据建表（含 JOINED 子表、SINGLE_TABLE 列合并）。 */
-    public function create_all(): void
+    /** @deprecated 用 {@see createAll()} 代替。 */
+    public function create_all(mixed ...$args): void
+    {
+        $this->createAll(...$args);
+    }
+
+    public function createAll(): void
     {
         $columnsByTable = [];
         foreach ($this->registry->discover() as $entity) {
-            foreach ($entity->physical_tables() as $tableName => $table) {
+            foreach ($entity->physicalTables() as $tableName => $table) {
                 foreach ($table->getColumns() as $column) {
                     $columnsByTable[$tableName][$column->name] = $column;
                 }
@@ -97,14 +109,14 @@ class SessionFactory
         foreach ($columnsByTable as $tableName => $columns) {
             $table = new \Hbatis\Schema\Table($tableName);
             foreach ($columns as $column) {
-                $table->append_column($column);
+                $table->appendColumn($column);
             }
-            $schema->add_table($table);
+            $schema->addTable($table);
         }
-        $schema->create_all($this->engine);
+        $schema->createAll($this->engine);
         // 分片模式下每个分片都要建表
         foreach ($this->shards as $shardEngine) {
-            $schema->create_all($shardEngine);
+            $schema->createAll($shardEngine);
         }
     }
 }

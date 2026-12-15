@@ -41,7 +41,7 @@ class Update implements SqlElement
      * CASE WHEN 批量更新（一条 SQL 更新多行）。
      *
      * <pre>{@code
-     * $update->set_case('status', [
+     * $update->setCase('status', [
      *     [$table->c->age->gt(60), 'retired'],
      *     [$table->c->age->gt(18), 'adult'],
      * ], 'minor');
@@ -50,7 +50,13 @@ class Update implements SqlElement
      * @param array $cases [条件, 值] 列表，或 ['when' => 条件, 'then' => 值] 列表
      * @param mixed $default 命中不到任何条件时的值（null 表示不写 ELSE）
      */
-    public function set_case(string $column, array $cases, mixed $default = null): self
+    /** @deprecated 用 {@see setCase()} 代替。 */
+    public function set_case(mixed ...$args): self
+    {
+        return $this->setCase(...$args);
+    }
+
+    public function setCase(string $column, array $cases, mixed $default = null): self
     {
         $case = CaseExpression::of();
         // 目标列的类型：PostgreSQL 等库需要据此渲染 CAST(? AS type)
