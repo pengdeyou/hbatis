@@ -83,7 +83,8 @@ class Table implements \ArrayAccess
         if ($name === 'c') {
             return $this->c;
         }
-        if ($this->findColumn($name) === null) {
+        // 只有登记了列定义的表才校验列名（临时构造的表没有列元数据，无从校验）
+        if ($this->columns !== [] && $this->findColumn($name) === null) {
             throw new HbatisException(sprintf(
                 '表 %s 没有列 "%s"（取表名请用 getName()，取别名请用 getAlias()）',
                 $this->tableName,
@@ -93,10 +94,13 @@ class Table implements \ArrayAccess
         return new ColumnRef($this, $name);
     }
 
-    /** 是否有该列。 */
+    /** 是否有该列（表未登记列定义时一律视为有）。 */
     public function __isset(string $name): bool
     {
         if ($name === 'c') {
+            return true;
+        }
+        if ($this->columns === []) {
             return true;
         }
         return $this->findColumn($name) !== null;

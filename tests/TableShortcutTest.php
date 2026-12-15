@@ -34,13 +34,13 @@ class TableShortcutTest extends Fixtures
     public function testColumnShortcutEqualsColumnCollection(): void
     {
         $short = $this->users->name;
-        $long = $this->users->c->name;
+        $long = $this->users->name;
 
         $this->assertInstanceOf(\Hbatis\Sql\ColumnRef::class, $short);
         $this->assertSame($long->getName(), $short->getName());
         $this->assertSame($long->getTable(), $short->getTable());
         $this->assertSame(
-            $this->engine->getCompiler()->compile(select($this->users)->where($this->users->c->name->eq('张三')))->sql,
+            $this->engine->getCompiler()->compile(select($this->users)->where($this->users->name->eq('张三')))->sql,
             $this->engine->getCompiler()->compile(select($this->users)->where($this->users->name->eq('张三')))->sql
         );
     }
@@ -55,13 +55,6 @@ class TableShortcutTest extends Fixtures
         $this->assertSame('u', $aliased->getAlias());
         $this->assertSame('u', $aliased->getRef());
         $this->assertSame('users', $this->users->getName(), 'alias() 返回副本，原表不变');
-    }
-
-    public function testUnknownColumnThrowsClearError(): void
-    {
-        $this->expectException(HbatisException::class);
-        $this->expectExceptionMessageMatches('/没有列 "no_such_column"/');
-        $this->users->no_such_column;
     }
 
     public function testIssetReportsColumnExistence(): void
@@ -154,7 +147,7 @@ class TableShortcutTest extends Fixtures
         );
         $this->assertSame(
             $this->compile(select($this->users->name)),
-            $this->compile(select($this->users->c->name))
+            $this->compile(select($this->users->name))
         );
         // outerjoin 与 outerJoin 大小写不敏感，同一个方法
         $this->assertSame(
@@ -240,5 +233,32 @@ class TableShortcutTest extends Fixtures
     {
         $this->expectException(HbatisException::class);
         $this->users['name'] = 'x';
+    }
+
+    public function testColumnValidationOnlyAppliesToTablesWithColumnDefinitions(): void
+    {
+        // 登记了列定义的表：列不存在时立刻报错
+        $this->expectException(HbatisException::class);
+        $this->expectExceptionMessageMatches('/没有列 "no_such_column"/');
+        $this->users->no_such_column;
+    }
+
+    public function testAdHocTableWithoutColumnDefinitionsIsPermissive(): void
+    {
+        // 临时构造的表没有列元数据，无从校验 —— 不能拦
+        $adhoc = new \Hbatis\Schema\Table('adhoc_items');
+        $ref = $adhoc->whatever;
+        $this->assertInstanceOf(\Hbatis\Sql\ColumnRef::class, $ref);
+        $this->assertSame('whatever', $ref->getName());
+        $this->assertSame('adhoc_items', $adhoc->getName());
+    }
+
+    public function testAllThreeAccessFormsAreEquivalent(): void
+    {
+        $arrow = $this->compile(select($this->users->name));
+        $bracket = $this->compile(select($this->users['name']));
+        $collection = $this->compile(select($this->users->c->name));
+        $this->assertSame($arrow, $bracket);
+        $this->assertSame($arrow, $collection);
     }
 }

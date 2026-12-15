@@ -11,7 +11,7 @@ use Hbatis\Types\Type;
  * 列引用。
  *
  * <p>对应 PyBatis 的 {@code users.c.id}；PHP 不支持运算符重载，
- * 因此比较运算使用显式方法：{@code $users->c->id->eq(5)}。</p>
+ * 因此比较运算使用显式方法：{@code $users->id->eq(5)}。</p>
  */
 class ColumnRef implements SqlElement
 {

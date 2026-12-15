@@ -304,7 +304,7 @@ class ReadWriteSplitTest extends TestCase
         $masterConnection->execute(
             (new \Hbatis\Sql\Update(new \Hbatis\Schema\Table('rw_items')))
                 ->set('name', '主库改名')
-                ->where((new \Hbatis\Schema\Table('rw_items'))->c->id->eq($item->id))
+                ->where((new \Hbatis\Schema\Table('rw_items'))->c->id->eq($item->id))  // 临时表未登记列定义，用不校验的 ->c-> 访问
         );
         $masterConnection->close();
 

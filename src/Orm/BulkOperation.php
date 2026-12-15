@@ -512,7 +512,7 @@ final class BulkOperation
                     $metadata->softDeleteColumn->column,
                     $metadata->softDeleteColumn->type->convert($metadata->softDeleteValue)
                 );
-                $update->where($table->c->{$primaryKey->column}->in($ids));
+                $update->where($table->column($primaryKey->column)->in($ids));
                 $tenant = $this->session->tenantCondition($metadata, $table);
                 if ($tenant !== null) {
                     $update->where($tenant);
@@ -529,7 +529,7 @@ final class BulkOperation
             }
 
             $delete = new \Hbatis\Sql\Delete($table);
-            $delete->where($table->c->{$primaryKey->column}->in($ids));
+            $delete->where($table->column($primaryKey->column)->in($ids));
             $tenant = $this->session->tenantCondition($metadata, $table);
             if ($tenant !== null) {
                 $delete->where($tenant);
@@ -675,7 +675,7 @@ final class BulkOperation
         $useReturning = $primaryKey !== null
             && $this->session->getEngine()->getDialect()->supportsBulkReturning();
         if ($useReturning) {
-            $insert->returning($table->c->{$primaryKey->column});
+            $insert->returning($table->column($primaryKey->column));
         }
         return ($connection ?? $this->session->bulkConnectionFor())->execute($insert);
     }
@@ -749,7 +749,7 @@ final class BulkOperation
                     $update->set($columnName, $value);
                 }
                 foreach ($primaryKeys as $primaryKey) {
-                    $update->where($table->c->{$primaryKey->column}->eq($keys[$primaryKey->column]));
+                    $update->where($table->column($primaryKey->column)->eq($keys[$primaryKey->column]));
                 }
                 $affected += $this->apply_tenant($connection, $metadata, $table, $update);
             }
@@ -762,7 +762,7 @@ final class BulkOperation
             $cases = [];
             foreach ($chunk as [$keys, $setValues]) {
                 $cases[] = [
-                    $table->c->{$singleKey->column}->eq($keys[$singleKey->column]),
+                    $table->column($singleKey->column)->eq($keys[$singleKey->column]),
                     $setValues[$columnName],
                 ];
             }
@@ -772,7 +772,7 @@ final class BulkOperation
         foreach ($chunk as [$keys, $_]) {
             $keyValues[] = $keys[$singleKey->column];
         }
-        $update->where($table->c->{$singleKey->column}->in($keyValues));
+        $update->where($table->column($singleKey->column)->in($keyValues));
         return $this->apply_tenant($connection, $metadata, $table, $update);
     }
 

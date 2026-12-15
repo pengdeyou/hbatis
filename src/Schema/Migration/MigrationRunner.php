@@ -81,7 +81,7 @@ final class MigrationRunner
         try {
             $table = new Table($this->versionTable);
             $rows = $connection->execute(
-                (new Select())->select($table->c->version)->selectFrom($table)->orderBy($table->c->version->asc())
+                (new Select())->select($table->version)->selectFrom($table)->orderBy($table->version->asc())
             )->all();
             return array_map(static fn (array $row): string => (string) $row['version'], $rows);
         } finally {
@@ -213,7 +213,7 @@ final class MigrationRunner
                 }
                 $table = new Table($this->versionTable);
                 $connection->execute(
-                    (new \Hbatis\Sql\Delete($table))->where($table->c->version->eq($version))
+                    (new \Hbatis\Sql\Delete($table))->where($table->version->eq($version))
                 );
             }
         } finally {

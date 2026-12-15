@@ -249,7 +249,7 @@ class OrmTest extends Fixtures
         $table = $other->tableOf($other->getRegistry()->metadataFor(OrmUser::class));
         $other->execute(
             (new \Hbatis\Sql\Update($table))
-                ->where($table->c->id->eq($user->id))
+                ->where($table->id->eq($user->id))
                 ->values(['name' => '新名字'])
         );
         $other->close();

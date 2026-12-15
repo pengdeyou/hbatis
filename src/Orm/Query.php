@@ -64,15 +64,15 @@ class Query
                     '实体 ' . $this->entityClass . ' 没有列 ' . $property);
             }
             if ($value === null) {
-                $this->conditions[] = $table->c->{$column->column}->isNull();
+                $this->conditions[] = $table->column($column->column)->isNull();
             } else {
-                $this->conditions[] = $table->c->{$column->column}->eq($value);
+                $this->conditions[] = $table->column($column->column)->eq($value);
             }
         }
         return $this;
     }
 
-    /** 排序：{@code order_by($table->c->id->desc())} 或字符串列名。 */
+    /** 排序：{@code orderBy($table->id->desc())} 或字符串列名。 */
     /** @deprecated 用 {@see orderBy()} 代替。 */
     public function order_by(mixed ...$args): self
     {
@@ -92,7 +92,7 @@ class Query
                 $pieces = preg_split('/\s+/', trim($expression)) ?: [];
                 $column = $pieces[0] ?? '';
                 $descending = isset($pieces[1]) && strtolower($pieces[1]) === 'desc';
-                $ref = $table->c->{$column};
+                $ref = $table->column($column);
                 $this->orderBy[] = $descending ? $ref->desc() : $ref->asc();
                 continue;
             }

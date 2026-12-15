@@ -42,8 +42,8 @@ class Update implements SqlElement
      *
      * <pre>{@code
      * $update->setCase('status', [
-     *     [$table->c->age->gt(60), 'retired'],
-     *     [$table->c->age->gt(18), 'adult'],
+     *     [$table->age->gt(60), 'retired'],
+     *     [$table->age->gt(18), 'adult'],
      * ], 'minor');
      * }</pre>
      *

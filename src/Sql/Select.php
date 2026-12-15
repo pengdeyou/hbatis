@@ -235,9 +235,9 @@ class Select implements SqlElement
      * 递归 CTE（{@code WITH RECURSIVE}）。
      *
      * <pre>{@code
-     * $tree = (new Select())->selectFrom($employees)->where($employees->c->parent_id->isNull());
+     * $tree = (new Select())->selectFrom($employees)->where($employees->parent_id->isNull());
      * $recursive = (new Select())->selectFrom($employees)
-     *     ->join($treeRef, $employees->c->parent_id->eq($treeRef->c->id));
+     *     ->join($treeRef, $employees->parent_id->eq($treeRef->id));
      * $select->cteRecursive('emp_tree', $tree->unionAll($recursive));
      * }</pre>
      */

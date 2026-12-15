@@ -45,8 +45,8 @@ class CoreTest extends Fixtures
         $connection = $this->engine->connect();
         $result = $connection->execute(
             select($this->users)
-                ->where($this->users->c->age->gt(26))
-                ->orderBy($this->users->c->age->desc())
+                ->where($this->users->age->gt(26))
+                ->orderBy($this->users->age->desc())
         );
         $names = array_column($result->all(), 'name');
         $this->assertSame(['王五', '张三'], $names);
@@ -59,16 +59,16 @@ class CoreTest extends Fixtures
         $connection = $this->engine->connect();
         $result = $connection->execute(
             select($this->users)->where(
-                \Hbatis\Sql\ClauseList::of($this->users->c->age->ge(25))
-                    ->and($this->users->c->age->eq(40))
+                \Hbatis\Sql\ClauseList::of($this->users->age->ge(25))
+                    ->and($this->users->age->eq(40))
             )
         );
         $this->assertCount(1, $result->all());
 
         $result = $connection->execute(
             select($this->users)->where(
-                \Hbatis\Sql\ClauseList::of($this->users->c->name->eq('张三'))
-                    ->or($this->users->c->name->eq('李四'))
+                \Hbatis\Sql\ClauseList::of($this->users->name->eq('张三'))
+                    ->or($this->users->name->eq('李四'))
             )
         );
         $this->assertCount(2, $result->all());
@@ -80,17 +80,17 @@ class CoreTest extends Fixtures
         $this->seedUsers();
         $connection = $this->engine->connect();
         $result = $connection->execute(
-            select($this->users)->where($this->users->c->name->in(['张三', '李四']))
+            select($this->users)->where($this->users->name->in(['张三', '李四']))
         );
         $this->assertCount(2, $result->all());
 
         $result = $connection->execute(
-            select($this->users)->where($this->users->c->age->between(25, 30))
+            select($this->users)->where($this->users->age->between(25, 30))
         );
         $this->assertCount(2, $result->all());
 
         $result = $connection->execute(
-            select($this->users)->where($this->users->c->email->isNull())
+            select($this->users)->where($this->users->email->isNull())
         );
         $this->assertCount(1, $result->all());
         $connection->close();
@@ -101,12 +101,12 @@ class CoreTest extends Fixtures
         $this->seedUsers();
         $connection = $this->engine->connect();
         $result = $connection->execute(
-            select($this->users)->where($this->users->c->email->contains('example'))
+            select($this->users)->where($this->users->email->contains('example'))
         );
         $this->assertCount(3, $result->all());
 
         $result = $connection->execute(
-            select($this->users)->where($this->users->c->name->startsWith('张'))
+            select($this->users)->where($this->users->name->startsWith('张'))
         );
         $this->assertCount(1, $result->all());
         $connection->close();
@@ -116,13 +116,13 @@ class CoreTest extends Fixtures
     {
         $this->seedUsers();
         $this->engine->execute(
-            update($this->users)->where($this->users->c->name->eq('张三'))->values(['name' => '张三丰'])
+            update($this->users)->where($this->users->name->eq('张三'))->values(['name' => '张三丰'])
         );
-        $rows = $this->engine->execute(select($this->users)->where($this->users->c->name->eq('张三丰')))->all();
+        $rows = $this->engine->execute(select($this->users)->where($this->users->name->eq('张三丰')))->all();
         $this->assertCount(1, $rows);
 
         $affected = $this->engine->execute(
-            delete($this->users)->where($this->users->c->name->eq('张三丰'))
+            delete($this->users)->where($this->users->name->eq('张三丰'))
         )->rowCount();
         $this->assertSame(1, $affected);
         $this->assertCount(3, $this->engine->execute(select($this->users))->all());
@@ -144,7 +144,7 @@ class CoreTest extends Fixtures
     {
         $this->seedUsers();
         $connection = $this->engine->connect();
-        $result = $connection->execute(select($this->users)->orderBy($this->users->c->id->asc())->limit(2)->offset(1));
+        $result = $connection->execute(select($this->users)->orderBy($this->users->id->asc())->limit(2)->offset(1));
         $this->assertCount(2, $result->all());
         $this->assertSame('李四', $result->all()[0]['name']);
         $connection->close();
@@ -173,7 +173,7 @@ class CoreTest extends Fixtures
             (new FunctionCall('COUNT', [new ColumnRef(null, '*')]))->label('cnt')
         )->selectFrom($this->users)
             ->groupBy(new ColumnRef(null, 'active'))
-            ->having($this->users->c->id->count()->gt(2));
+            ->having($this->users->id->count()->gt(2));
         $result = $connection->execute($select);
         $this->assertCount(1, $result->all());
         $this->assertSame(4, (int) $result->all()[0]['cnt']);
@@ -189,16 +189,16 @@ class CoreTest extends Fixtures
         });
         $connection = $this->engine->connect();
         $result = $connection->execute(
-            select($this->users->c->name, $this->addresses->c->city)
+            select($this->users->name, $this->addresses->city)
                 ->selectFrom($this->users)
-                ->join($this->addresses, $this->addresses->c->user_id->eq($this->users->c->id))
+                ->join($this->addresses, $this->addresses->user_id->eq($this->users->id))
         );
         $this->assertCount(2, $result->all());
 
         $result = $connection->execute(
-            select($this->users->c->name, $this->addresses->c->city)
+            select($this->users->name, $this->addresses->city)
                 ->selectFrom($this->users)
-                ->outerJoin($this->addresses, $this->addresses->c->user_id->eq($this->users->c->id))
+                ->outerJoin($this->addresses, $this->addresses->user_id->eq($this->users->id))
         );
         $this->assertCount(4, $result->all());
         $connection->close();
@@ -208,15 +208,15 @@ class CoreTest extends Fixtures
     {
         $this->seedUsers();
         $connection = $this->engine->connect();
-        $sub = select($this->users->c->id)->selectFrom($this->users)
-            ->where($this->users->c->age->gt(35));
+        $sub = select($this->users->id)->selectFrom($this->users)
+            ->where($this->users->age->gt(35));
         $result = $connection->execute(
-            select($this->users)->where($this->users->c->id->in($sub))
+            select($this->users)->where($this->users->id->in($sub))
         );
         $this->assertCount(1, $result->all());
 
-        $union = select($this->users->c->name)->selectFrom($this->users)
-            ->union(select($this->users->c->email)->selectFrom($this->users));
+        $union = select($this->users->name)->selectFrom($this->users)
+            ->union(select($this->users->email)->selectFrom($this->users));
         $result = $connection->execute($union);
         $this->assertCount(8, $result->all());
         $connection->close();
@@ -227,9 +227,9 @@ class CoreTest extends Fixtures
         $this->seedUsers();
         $connection = $this->engine->connect();
         $cte = select(
-            $this->users->c->active->label('active'),
+            $this->users->active->label('active'),
             (new FunctionCall('COUNT', [new ColumnRef(null, '*')]))->label('cnt')
-        )->selectFrom($this->users)->groupBy($this->users->c->active);
+        )->selectFrom($this->users)->groupBy($this->users->active);
         $result = $connection->execute(
             select(new ColumnRef(null, 'cnt'))->selectFrom((new \Hbatis\Schema\Table('t')))
                 ->cte('t', $cte)
@@ -243,7 +243,7 @@ class CoreTest extends Fixtures
         $this->seedUsers();
         $connection = $this->engine->connect();
         $case = CaseExpression::of()
-            ->when($this->users->c->age->lt(30), \Hbatis\Sql\Literal::of("'年轻'"))
+            ->when($this->users->age->lt(30), \Hbatis\Sql\Literal::of("'年轻'"))
             ->otherwise(\Hbatis\Sql\Literal::of("'成熟'"))
             ->label('level');
         $result = $connection->execute(select($case)->selectFrom($this->users));
@@ -269,7 +269,7 @@ class CoreTest extends Fixtures
         $statement = insert($this->users)->values(['id' => 1, 'name' => '冲突', 'email' => 'x@x.com']);
         $statement->onConflictDoUpdate(['id'], ['name', 'email']);
         $this->engine->execute($statement);
-        $rows = $this->engine->execute(select($this->users)->where($this->users->c->id->eq(1)))->all();
+        $rows = $this->engine->execute(select($this->users)->where($this->users->id->eq(1)))->all();
         $this->assertCount(1, $rows);
         $this->assertSame('冲突', $rows[0]['name']);
     }

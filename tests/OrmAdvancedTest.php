@@ -283,7 +283,7 @@ class OrmAdvancedTest extends TestCase
         $session->commit();
 
         $affected = $session->query(AdvSoftItem::class)
-            ->where((new \Hbatis\Schema\Table('adv_soft_items'))->c->name->eq('甲'))
+            ->where((new \Hbatis\Schema\Table('adv_soft_items'))->c->name->eq('甲'))  // 临时表未登记列定义，用不校验的 ->c-> 访问
             ->delete();
         $this->assertSame(1, $affected);
         $this->assertCount(1, $session->query(AdvSoftItem::class)->all());
@@ -312,7 +312,7 @@ class OrmAdvancedTest extends TestCase
         $auditTable = new \Hbatis\Schema\Table('adv_audits');
         $this->engine->execute((new Update($auditTable))
             ->set('updated_at', '2000-01-01 00:00:00')
-            ->where($auditTable->c->id->eq($audit->id)));
+            ->where($auditTable->id->eq($audit->id)));
 
         $session2 = $this->factory->openSession();
         $loaded = $session2->get(AdvAudit::class, $audit->id);

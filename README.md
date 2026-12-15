@@ -189,6 +189,17 @@ $products->c->name       // 等价写法，保留以对齐 PyBatis 的 users.c.n
 $products->name->eq('手机')   // 直接参与条件拼装
 ```
 
+三种写法都支持，**刻意保留的一处差异**：
+
+| 写法 | 列不存在时 |
+| --- | --- |
+| `$products->name` | 表**登记了列定义**时立刻抛异常（`表 products 没有列 "name"`），拼错列名当场暴露 |
+| `$products['name']` | 同上 |
+| `$products->c->name` | 不校验，照样返回列引用 |
+
+> 临时构造、没登记列定义的表（`new Table('some_table')`）不做校验 —— 没有元数据可校验，
+> 此时三种写法行为一致。
+
 > PHP 的 `.` 是**字符串拼接运算符**而不是属性访问（Python 的 `users.name` 在 PHP 里会被解析成
 > `$users . name`），所以对象上的列只能用 `->` 或 `[]` 两种写法。
 

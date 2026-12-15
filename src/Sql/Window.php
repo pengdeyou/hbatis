@@ -9,11 +9,11 @@ namespace Hbatis\Sql;
  *
  * <pre>{@code
  * $window = Window::of()
- *     ->partitionBy($users->c->dept_id)
- *     ->orderBy($users->c->salary->desc())
+ *     ->partitionBy($users->dept_id)
+ *     ->orderBy($users->salary->desc())
  *     ->frame('ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW');
  *
- * $users->c->salary->sum()->over($window);
+ * $users->salary->sum()->over($window);
  * }</pre>
  */
 class Window implements SqlElement

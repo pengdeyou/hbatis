@@ -40,7 +40,7 @@ class FunctionCall implements SqlElement
      * 追加 OVER 窗口子句（窗口函数）。
      *
      * <pre>{@code
-     * $users->c->salary->sum()->over(Window::of()->partitionBy($users->c->dept_id));
+     * $users->salary->sum()->over(Window::of()->partitionBy($users->dept_id));
      * }</pre>
      */
     public function over(Window $window): self

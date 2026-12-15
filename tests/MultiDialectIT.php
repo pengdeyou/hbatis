@@ -108,18 +108,18 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
         ]));
         $this->assertNotNull($result->lastInsertId());
 
-        $rows = $engine->execute(select($users)->where($users->c->name->eq('张三')))->all();
+        $rows = $engine->execute(select($users)->where($users->name->eq('张三')))->all();
         $this->assertCount(1, $rows);
         $this->assertSame('张三', $rows[0]['name']);
         $this->assertSame(99.50, (float) $rows[0]['balance']);
 
         $engine->execute(
-            (new \Hbatis\Sql\Update($users))->where($users->c->name->eq('张三'))->values(['name' => '李四'])
+            (new \Hbatis\Sql\Update($users))->where($users->name->eq('张三'))->values(['name' => '李四'])
         );
-        $rows = $engine->execute(select($users)->where($users->c->name->eq('李四')))->all();
+        $rows = $engine->execute(select($users)->where($users->name->eq('李四')))->all();
         $this->assertCount(1, $rows);
 
-        $deleted = $engine->execute((new \Hbatis\Sql\Delete($users))->where($users->c->name->eq('李四')))->rowCount();
+        $deleted = $engine->execute((new \Hbatis\Sql\Delete($users))->where($users->name->eq('李四')))->rowCount();
         $this->assertSame(1, $deleted);
         $this->assertCount(0, $engine->execute(select($users))->all());
         $engine->dispose();
@@ -263,25 +263,25 @@ class MultiDialectIT extends \PHPUnit\Framework\TestCase
 
         $update = (new \Hbatis\Sql\Update($users))
             ->setCase('name', [
-                [$users->c->age->gt(30), '中年'],
+                [$users->age->gt(30), '中年'],
             ], '青年')
-            ->where($users->c->age->gt(0));
+            ->where($users->age->gt(0));
 
         $this->assertSame(2, $engine->execute($update)->rowCount());
 
-        $rows = $engine->execute(select($users)->orderBy($users->c->id->asc()))->all();
+        $rows = $engine->execute(select($users)->orderBy($users->id->asc()))->all();
         $this->assertSame('青年', $rows[0]['name']);
         $this->assertSame('中年', $rows[1]['name']);
 
         // CASE WHEN 写回整型列：PostgreSQL 需显式 CAST（未定型参数会被推断为 text）
         $update2 = (new \Hbatis\Sql\Update($users))
             ->setCase('age', [
-                [$users->c->name->eq('中年'), 99],
+                [$users->name->eq('中年'), 99],
             ], 1)
-            ->where($users->c->name->eq('中年'));
+            ->where($users->name->eq('中年'));
         $this->assertSame(1, $engine->execute($update2)->rowCount());
 
-        $rows2 = $engine->execute(select($users)->where($users->c->name->eq('中年')))->all();
+        $rows2 = $engine->execute(select($users)->where($users->name->eq('中年')))->all();
         $this->assertSame(99, (int) $rows2[0]['age']);
 
         $engine->dispose();

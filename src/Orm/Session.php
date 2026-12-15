@@ -349,7 +349,7 @@ class Session
         }
 
         $select = $this->entitySelect($metadata)
-            ->where($table->c->{$primaryKey->column}->eq($id));
+            ->where($table->column($primaryKey->column)->eq($id));
         $softDelete = $this->softDeleteCondition($metadata, $table);
         if ($softDelete !== null) {
             $select->where($softDelete);
@@ -400,7 +400,7 @@ class Session
                     '缺少主键列 ' . $column->column . ' 的值：' . $entityClass);
             }
             $values[] = $value;
-            $conditions[] = $table->c->{$column->column}->eq($value);
+            $conditions[] = $table->column($column->column)->eq($value);
         }
         if ($conditions === []) {
             throw HbatisException::mappingError('实体没有主键：' . $entityClass);
@@ -467,7 +467,7 @@ class Session
             if ($childTable !== null && $primaryKey !== null) {
                 $select->join(
                     $childTable,
-                    $table->c->{$primaryKey->column}->eq($childTable->c->{$primaryKey->column})
+                    $table->column($primaryKey->column)->eq($childTable->column($primaryKey->column))
                 );
             }
         }
@@ -491,7 +491,7 @@ class Session
         if ($column === null || $metadata->discriminatorValue === null) {
             return null;
         }
-        return $table->c->{$column->column}->eq($metadata->discriminatorValue);
+        return $table->column($column->column)->eq($metadata->discriminatorValue);
     }
 
     /** 查询门面。 */
@@ -831,7 +831,7 @@ class Session
         $targetTable = $this->tableOf($targetMeta);
         $result = $this->executeRead(
             (new Select())->selectFrom($targetTable)
-                ->where($targetTable->c->{$targetPrimaryKey->column}->in(array_values(array_unique($ids))))
+                ->where($targetTable->column($targetPrimaryKey->column)->in(array_values(array_unique($ids))))
         );
         $map = [];
         foreach ($result->all() as $row) {
@@ -875,7 +875,7 @@ class Session
         }
         $targetTable = $this->tableOf($targetMeta);
         $select = (new Select())->selectFrom($targetTable)
-            ->where($targetTable->c->{$foreignKeyColumn}->in(array_values(array_unique($ids))));
+            ->where($targetTable->column($foreignKeyColumn)->in(array_values(array_unique($ids))));
         $this->apply_order_by($select, $targetMeta, $relationship->orderBy);
         $result = $this->executeRead($select);
         $groups = [];
@@ -926,11 +926,11 @@ class Session
             new \Hbatis\Types\IntegerType()
         ));
         $select = (new Select())
-            ->select($targetTable->c->{$targetPrimaryKey->column}->label('__fk__'))
+            ->select($targetTable->column($targetPrimaryKey->column)->label('__fk__'))
             ->selectFrom($targetTable)
-            ->join($joinTable, $joinTable->c->{$relationship->inverseJoinColumns ?? ''}
-                ->eq($targetTable->c->{$targetPrimaryKey->column}))
-            ->where($joinTable->c->{$relationship->joinColumns ?? ''}->in(array_values(array_unique($ids))));
+            ->join($joinTable, $joinTable->column($relationship->inverseJoinColumns ?? '')
+                ->eq($targetTable->column($targetPrimaryKey->column)))
+            ->where($joinTable->column($relationship->joinColumns ?? '')->in(array_values(array_unique($ids))));
         $result = $this->executeRead($select);
         $groups = [];
         foreach ($result->all() as $row) {
@@ -1037,7 +1037,7 @@ class Session
         $foreignKeyColumn = $this->foreign_key_column($targetMeta, $targetRelationship);
         $targetTable = $this->tableOf($targetMeta);
         $select = (new Select())->selectFrom($targetTable)
-            ->where($targetTable->c->{$foreignKeyColumn}->eq($ownerId));
+            ->where($targetTable->column($foreignKeyColumn)->eq($ownerId));
         $this->apply_order_by($select, $targetMeta, $relationship->orderBy);
         $result = $this->executeRead($select);
         $items = [];
@@ -1070,9 +1070,9 @@ class Session
 
         $select = (new Select())
             ->selectFrom($targetTable)
-            ->join($joinTable, $joinTable->c->{$relationship->inverseJoinColumns ?? ''}
-                ->eq($targetTable->c->{$targetPrimaryKey->column}))
-            ->where($joinTable->c->{$relationship->joinColumns ?? ''}->eq($ownerId));
+            ->join($joinTable, $joinTable->column($relationship->inverseJoinColumns ?? '')
+                ->eq($targetTable->column($targetPrimaryKey->column)))
+            ->where($joinTable->column($relationship->joinColumns ?? '')->eq($ownerId));
         $result = $this->executeRead($select);
         $items = [];
         foreach ($result->all() as $row) {
@@ -1103,7 +1103,7 @@ class Session
             $pieces = preg_split('/\s+/', trim($part)) ?: [];
             $column = $pieces[0] ?? '';
             $descending = isset($pieces[1]) && strtolower($pieces[1]) === 'desc';
-            $ref = $table->c->{$column};
+            $ref = $table->column($column);
             $select->orderBy($descending ? $ref->desc() : $ref->asc());
         }
     }
@@ -1390,7 +1390,7 @@ class Session
             }
             if ($versionColumn !== null) {
                 $update->set($versionColumn->column, $newVersion);
-                $update->where($table->c->{$versionColumn->column}->eq($oldVersion));
+                $update->where($table->column($versionColumn->column)->eq($oldVersion));
             }
             $affected = $versionColumn !== null
                 ? $connection->execute($update)->rowCount()
@@ -1452,14 +1452,14 @@ class Session
                 $value = $item[1] ?? $this->propertyValue($entity, $column->property);
                 $update->set($column->column, $value === null ? null : $column->type->convert($value));
                 if (isset($item[2])) {
-                    $update->where($table->c->{$column->column}->eq($item[2]));
+                    $update->where($table->column($column->column)->eq($item[2]));
                 }
             }
             $primaryKey = $metadata->getSinglePrimaryKey();
             if ($primaryKey !== null) {
                 $id = $this->propertyValue($entity, $primaryKey->property);
                 if ($id !== null) {
-                    $update->where($table->c->{$primaryKey->column}->eq($id));
+                    $update->where($table->column($primaryKey->column)->eq($id));
                 }
             }
             $rows = $connection->execute($update)->rowCount();
@@ -1483,11 +1483,11 @@ class Session
                 throw HbatisException::mappingError(
                     '实体没有主键值，拒绝执行写操作：' . $metadata->entityClass);
             }
-            $conditions[] = $table->c->{$column->column}->eq($value);
+            $conditions[] = $table->column($column->column)->eq($value);
         }
         if ($metadata->tenantColumn !== null && TenantContext::get() !== null) {
             $tenantColumn = $metadata->tenantColumn;
-            $conditions[] = $table->c->{$tenantColumn->column}
+            $conditions[] = $table->column($tenantColumn->column)
                 ->eq($tenantColumn->type->convert(TenantContext::get()));
         }
         if ($conditions === []) {
@@ -1541,7 +1541,7 @@ class Session
                 }
                 $delete = new Delete($target);
                 if ($primaryKey !== null) {
-                    $delete->where($target->c->{$primaryKey->column}->eq($id));
+                    $delete->where($target->column($primaryKey->column)->eq($id));
                 }
                 $connection->execute($delete);
             }
@@ -1604,7 +1604,7 @@ class Session
         if ($column === null) {
             return null;
         }
-        return $table->c->{$column->column}->eq($column->type->convert($metadata->activeValue));
+        return $table->column($column->column)->eq($column->type->convert($metadata->activeValue));
     }
 
     /**
@@ -1627,7 +1627,7 @@ class Session
             throw HbatisException::mappingError(
                 '访问租户实体 ' . $metadata->entityClass . ' 前必须设置 TenantContext');
         }
-        return $table->c->{$column->column}->eq($column->type->convert($tenant));
+        return $table->column($column->column)->eq($column->type->convert($tenant));
     }
 
     /** 同步外键：多对一关系的目标主键写入本表外键列。 */
@@ -1735,7 +1735,7 @@ class Session
                             $subTable = $this->tableOf($subMeta);
                             $fullRow = $this->executeRead(
                                 $this->entitySelect($subMeta)
-                                    ->where($subTable->c->{$primaryKey->column}->eq($id))
+                                    ->where($subTable->column($primaryKey->column)->eq($id))
                             )->first();
                             if ($fullRow !== null) {
                                 $row = $fullRow;
