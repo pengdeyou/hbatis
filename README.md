@@ -1127,7 +1127,7 @@ vendor/bin/phpunit --filter CoreTest   # 单个测试类
 > 集成测试连不上会自动跳过而不是失败。没有这些服务的机器上 `composer test:unit` 依然全绿。
 > 二级缓存默认用进程内 `ArrayCache`，用 Redis 才需要 `ext-redis` 扩展。
 
-当前 **225 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
+当前 **235 项测试全绿**（SQLite 单测 + MySQL / PostgreSQL / SQLite 真库集成测试）：
 
 - `CoreTest` —— SQL 表达式语言：增删改查、条件组合、排序分页、聚合、JOIN、子查询、UNION、CTE、CASE、批量插入、UPSERT、事务回滚、反射
 - `CoreAdvancedTest` —— 窗口函数、PIVOT / UNPIVOT、递归 CTE、批量 CASE WHEN 更新、子查询内 UNION 保留
@@ -1151,6 +1151,56 @@ vendor/bin/phpunit --filter CoreTest   # 单个测试类
 集成测试连接可用环境变量覆盖：`HBATIS_IT_MYSQL_URL` / `HBATIS_IT_POSTGRES_URL` / `HBATIS_IT_SQLITE_URL`；**数据库不可用时自动跳过**，不影响构建。
 
 性能基准见 [`benchmarks/`](benchmarks/README.md)（`php benchmarks/bench.php all`），覆盖 SQLite / MySQL / PostgreSQL 的批量插入、点查、列表、聚合与窗口函数。
+
+---
+
+## 从 v0.1.x 升级到 v0.2.0
+
+两处**破坏性变更**，都有兼容写法：
+
+### 1. 表自身的属性改为取值器
+
+`Table` 的 `$name` / `$alias` / `$metadata` 三个 public 属性改为取值器，
+避免它们**遮蔽同名列**（`name` 是最常见的列名）。
+
+```php
+// v0.1.x
+$table->name;      // 表名
+$table->alias;     // 别名
+
+// v0.2.0
+$table->getName();
+$table->getAlias();
+$table->getMetadata();
+```
+
+### 2. 多词方法名统一 camelCase
+
+```php
+$select->order_by(...)   →   $select->orderBy(...)
+$select->group_by(...)   →   $select->groupBy(...)
+$select->select_from(...) →  $select->selectFrom(...)
+$query->filter_by(...)   →   $query->filterBy(...)
+$session->bulk_insert(...) →  $session->bulkInsert(...)
+$metadata->create_all($engine) → $metadata->createAll($engine)
+$column->not_like(...)   →   $column->notLike(...)
+```
+
+共 80+ 个方法。**旧写法全部保留为 `@deprecated` 别名**，老代码不必立刻改，
+1.0 之前会移除。
+
+> `outerJoin()` 改名为 `leftJoin()`（LEFT OUTER JOIN 的准确叫法）。
+> PHP 方法名大小写不敏感，`->outerjoin()` 仍能正常工作。
+
+### 新增能力
+
+| 能力 | 说明 |
+| --- | --- |
+| 列快捷访问 | `$users->name` 直接返回列引用（`$users->c->name` 保留为等价写法；`$users['name']` 数组写法亦可） |
+| 自动 FROM | `select($users)` 自动补 FROM；`select($users->name)` 按列推断；跨表仍需显式 `selectFrom()` |
+| `limit($limit, $offset)` | 合并了 `limit(10)->offset(20)` |
+| 重复 FROM 去重 | `select($users)->selectFrom($users)` 不再生成 `FROM "users", "users"` 自连接 |
+| Redis 可选化 | `composer test:unit` = 纯单元测试（零外部依赖）；Redis/MySQL/PG 集成测试带 `integration` 分组，缺服务时自动跳过 |
 
 ---
 
