@@ -184,9 +184,13 @@ $orderItems = new Table('order_items', $metadata,
 
 ```php
 $products->name          // 列引用（推荐）
+$products['name']        // 等价写法，数组语法
 $products->c->name       // 等价写法，保留以对齐 PyBatis 的 users.c.name
 $products->name->eq('手机')   // 直接参与条件拼装
 ```
+
+> PHP 的 `.` 是**字符串拼接运算符**而不是属性访问（Python 的 `users.name` 在 PHP 里会被解析成
+> `$users . name`），所以对象上的列只能用 `->` 或 `[]` 两种写法。
 
 > 表自身的属性已改为取值器，避免遮蔽同名列：
 > `$products->getName()`（表名）、`$products->getAlias()`（别名）、`$products->getMetadata()`（元数据）。
@@ -346,10 +350,15 @@ $stmt = select($users->name, $addresses->city)
     ->selectFrom($users)
     ->join($addresses, $addresses->user_id->eq($users->id));
 
-// LEFT OUTER JOIN
+// LEFT OUTER JOIN（左表行匹配不上时保留，右表列补 NULL）
 $stmt = select($users->name, $addresses->city)
     ->selectFrom($users)
-    ->outerJoin($addresses, $addresses->user_id->eq($users->id));
+    ->leftJoin($addresses, $addresses->user_id->eq($users->id));
+
+// RIGHT / FULL / CROSS 等其它类型
+$stmt = select($users->name)
+    ->selectFrom($users)
+    ->joinAs('right outer', $addresses, $addresses->user_id->eq($users->id));
 
 // 多表链式 JOIN
 $stmt = select($orders)

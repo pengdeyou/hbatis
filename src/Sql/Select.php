@@ -194,10 +194,21 @@ class Select implements SqlElement
     }
 
     /** LEFT OUTER JOIN。 */
-    public function outerJoin(Table|Select $target, ?SqlElement $on = null, ?string $alias = null): self
+    /**
+     * LEFT OUTER JOIN。
+     *
+     * <p>左表行在右表匹配不上时保留，右表列补 NULL。</p>
+     */
+    public function leftJoin(Table|Select $target, ?SqlElement $on = null, ?string $alias = null): self
     {
         $this->joins[] = new JoinClause($target, $on, JoinClause::LEFT, $alias);
         return $this;
+    }
+
+    /** @deprecated 用 {@see leftJoin()} 代替（LEFT OUTER JOIN 的别名）。 */
+    public function outerJoin(mixed ...$args): self
+    {
+        return $this->leftJoin(...$args);
     }
 
     /** 指定类型的 JOIN。 */

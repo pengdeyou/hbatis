@@ -14,7 +14,7 @@ use Hbatis\Sql\ColumnRef;
  * 为避免与列名冲突，表自身的属性一律走取值器（{@see getName()} / {@see getAlias()} /
  * {@see getMetadata()}）。</p>
  */
-class Table
+class Table implements \ArrayAccess
 {
     /** 列访问器：{@code $table->c->id}（与 {@code $table->id} 等价）。 */
     public ColumnCollection $c;
@@ -100,6 +100,35 @@ class Table
             return true;
         }
         return $this->findColumn($name) !== null;
+    }
+
+    /**
+     * 数组式取列：{@code $users['name']} 等价于 {@code $users->name}。
+     *
+     * <p>PHP 的 {@code .} 是字符串拼接运算符，不是属性访问，
+     * 所以对象上的列只能用 {@code ->} 或 {@code []} 两种写法。</p>
+     */
+    public function offsetGet(mixed $offset): ColumnRef
+    {
+        return $this->__get((string) $offset);
+    }
+
+    /** 是否有该列。 */
+    public function offsetExists(mixed $offset): bool
+    {
+        return $this->__isset((string) $offset);
+    }
+
+    /** 列是只读的。 */
+    public function offsetSet(mixed $offset, mixed $value): void
+    {
+        throw new HbatisException('表的列是只读的，不能通过数组语法赋值：' . $offset);
+    }
+
+    /** 列是只读的。 */
+    public function offsetUnset(mixed $offset): void
+    {
+        throw new HbatisException('表的列是只读的，不能通过数组语法删除：' . $offset);
     }
 
     /** 追加列。 */

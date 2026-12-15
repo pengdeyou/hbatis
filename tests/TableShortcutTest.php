@@ -189,4 +189,56 @@ class TableShortcutTest extends Fixtures
             $this->assertTrue($found, "没有类提供 {$old}()");
         }
     }
+
+    public function testLeftJoinAndItsAliasesProduceSameSql(): void
+    {
+        $sql = fn (string $method) => $this->compile(
+            select($this->users->name, $this->addresses->city)
+                ->selectFrom($this->users)
+                ->$method($this->addresses, $this->addresses->user_id->eq($this->users->id))
+        );
+
+        $this->assertStringContainsString('LEFT JOIN "addresses"', $sql('leftJoin'));
+        // 旧名仍可用：outerJoin 别名转发；outerjoin 靠 PHP 大小写不敏感命中
+        $this->assertSame($sql('leftJoin'), $sql('outerJoin'));
+        $this->assertSame($sql('leftJoin'), $sql('outerjoin'));
+    }
+
+    public function testLeftJoinKeepsUnmatchedLeftRows(): void
+    {
+        $this->seedUsers();
+        $this->engine->execute(
+            (new \Hbatis\Sql\Insert($this->addresses))->values([['user_id' => 1, 'city' => '深圳']])
+        );
+
+        $rows = $this->engine->execute(
+            select($this->users->name, $this->addresses->city)
+                ->selectFrom($this->users)
+                ->leftJoin($this->addresses, $this->addresses->user_id->eq($this->users->id))
+                ->orderBy($this->users->id)
+        )->all();
+
+        // 4 个用户都在，左表未匹配的 city 为 NULL
+        $this->assertCount(4, $rows);
+        $this->assertNotNull($rows[0]['city']);
+        $this->assertNull($rows[1]['city']);
+    }
+
+    public function testBracketAccessReturnsColumnRef(): void
+    {
+        $this->assertInstanceOf(\Hbatis\Sql\ColumnRef::class, $this->users['name']);
+        $this->assertSame($this->users->name->getName(), $this->users['name']->getName());
+        $this->assertTrue(isset($this->users['name']));
+        $this->assertFalse(isset($this->users['no_such_column']));
+        $this->assertSame(
+            $this->compile(select($this->users->name)),
+            $this->compile(select($this->users['name']))
+        );
+    }
+
+    public function testBracketWriteIsRejected(): void
+    {
+        $this->expectException(HbatisException::class);
+        $this->users['name'] = 'x';
+    }
 }
