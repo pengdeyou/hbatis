@@ -1344,6 +1344,12 @@ class Session
                 $changedColumns[] = $column;
             }
         }
+        // 没有任何实际变更时不更新：不能先无条件刷新 updated_at 再拿它当变更理由，
+        // 否则只读事务提交也会写库、让乐观锁版本每次 GET 都 +1。
+        if ($changedColumns === []) {
+            return;
+        }
+
         $updatedAt = null;
         if ($metadata->updatedAtColumn !== null) {
             $now = new \DateTimeImmutable();
@@ -1363,11 +1369,6 @@ class Session
                     '实体缺少版本快照，无法执行乐观锁更新：' . $metadata->entityClass);
             }
             $newVersion = ((int) $oldVersion) + 1;
-        }
-
-        // 没有任何实际变更时不更新（版本列本身不构成更新理由）
-        if ($changedColumns === [] && $updatedAt === null) {
-            return;
         }
 
         if ($metadata->isJoined()) {

@@ -97,6 +97,31 @@ class AdvAudit extends Model
     public ?string $updatedAt = null;
 }
 
+/** 同时启用乐观锁与审计字段的实体。 */
+#[Entity]
+#[Table('adv_versions')]
+class AdvVersion extends Model
+{
+    #[Id]
+    #[Column('id', autoincrement: true)]
+    public ?int $id = null;
+
+    #[Column('title', length: 50)]
+    public ?string $title = null;
+
+    #[Version(initial: 1)]
+    #[Column('version')]
+    public ?int $version = null;
+
+    #[CreatedAt]
+    #[Column('created_at')]
+    public ?string $createdAt = null;
+
+    #[UpdatedAt]
+    #[Column('updated_at')]
+    public ?string $updatedAt = null;
+}
+
 /** 启用租户隔离的实体。 */
 #[Entity]
 #[Table('adv_tenant_docs')]
@@ -322,6 +347,42 @@ class OrmAdvancedTest extends TestCase
         $this->assertNotSame('2000-01-01 00:00:00', $loaded->updatedAt);
         $this->assertSame($audit->createdAt, $loaded->createdAt, '创建时间不应被更新覆盖');
         $session2->close();
+    }
+
+    public function testReadOnlyCommitDoesNotBumpVersionOrUpdatedAt(): void
+    {
+        $session = $this->factory->openSession();
+        $doc = new AdvVersion();
+        $doc->title = '版本测试';
+        $session->add($doc);
+        $session->commit();
+        $version = $doc->version;
+        $updatedAt = $doc->updatedAt;
+        $session->close();
+
+        // 只读加载 + 提交，不应产生 UPDATE（否则只读请求也会让版本 +1）
+        $session2 = $this->factory->openSession();
+        $loaded = $session2->get(AdvVersion::class, $doc->id);
+        $this->assertSame($version, $loaded->version);
+        $session2->commit();
+        $this->assertSame($version, $loaded->version, '只读提交不能自增版本');
+        $this->assertSame($updatedAt, $loaded->updatedAt, '只读提交不能刷新 updated_at');
+        $session2->close();
+
+        // 真有变更时还应正常自增
+        // 回拨时间，确保真变更时确实刷新审计列（秒级时间戳同一秒内不可区分）
+        $table = new \Hbatis\Schema\Table('adv_versions');
+        $this->engine->execute((new Update($table))
+            ->set('updated_at', '2000-01-01 00:00:00')
+            ->where($table->id->eq($doc->id)));
+
+        $session3 = $this->factory->openSession();
+        $changed = $session3->get(AdvVersion::class, $doc->id);
+        $changed->title = '改版';
+        $session3->commit();
+        $this->assertSame($version + 1, $changed->version);
+        $this->assertNotSame('2000-01-01 00:00:00', $changed->updatedAt);
+        $session3->close();
     }
 
     public function testInterceptorReceivesLifecycleEvents(): void

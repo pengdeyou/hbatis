@@ -58,7 +58,8 @@ class Query
         $metadata = $this->session->getRegistry()->metadataFor($this->entityClass);
         $table = $this->session->tableOf($metadata);
         foreach ($attributes as $property => $value) {
-            $column = $metadata->getColumn((string) $property);
+            // 按属性名或列名都能定位（findColumn 两者都查）
+            $column = $metadata->findColumn((string) $property);
             if ($column === null) {
                 throw HbatisException::mappingError(
                     '实体 ' . $this->entityClass . ' 没有列 ' . $property);
@@ -239,7 +240,7 @@ class Query
         $table = $this->session->tableOf($metadata);
         $update = new Update($table);
         foreach ($values as $property => $value) {
-            $column = $metadata->getColumn((string) $property);
+            $column = $metadata->findColumn((string) $property);
             if ($column === null) {
                 throw HbatisException::mappingError(
                     '实体 ' . $this->entityClass . ' 没有列 ' . $property);

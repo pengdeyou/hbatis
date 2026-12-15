@@ -474,7 +474,9 @@ class SqlCompiler
 
     private function compile_column_ref(ColumnRef $ref): string
     {
-        $sql = $this->dialect->quoteIdentifier($ref->getName());
+        $name = $ref->getName();
+        // COUNT(*) 等聚合里的星号是通配符，不能被当成列名加引号
+        $sql = $name === '*' ? '*' : $this->dialect->quoteIdentifier($name);
         $table = $ref->getTable();
         if ($table !== null) {
             $prefix = $table->getAlias() ?? $table->getName();
